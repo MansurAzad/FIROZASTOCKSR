@@ -2,19 +2,19 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -66,10 +67,17 @@ import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.components.DateInputField
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaEntityDropdown
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.RecordActionDialog
 import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
 import com.example.ui.components.StatCard
+import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
@@ -85,6 +93,7 @@ fun SupplierDuesScreen(
     onPaySupplier: (supplier: String, amount: Double, note: String?, onPaid: (SupplierPaymentEntity) -> Unit) -> Unit,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
     onNavigateToProducts: () -> Unit = {},
+    onNavigateToPurchase: (String) -> Unit = { onNavigateToProducts() },
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -146,15 +155,133 @@ fun SupplierDuesScreen(
                 modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatCard(label = str(StrKey.purchases), value = Formatters.money(totalPurchases), modifier = Modifier.weight(1f))
-                    StatCard(label = str(StrKey.paidToSupplier), value = Formatters.money(totalPaid), highlightColor = semantic.success, modifier = Modifier.weight(1f))
+                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatCard(label = str(StrKey.purchases), value = Formatters.money(totalPurchases), modifier = Modifier.weight(1f).fillMaxHeight())
+                    StatCard(label = str(StrKey.paidToSupplier), value = Formatters.money(totalPaid), highlightColor = semantic.success, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 StatCard(
                     label = str(StrKey.supplierDue),
                     value = Formatters.money(totalDue),
-                    highlightColor = if (totalDue > 0.01) MaterialTheme.colorScheme.error else semantic.success
+                    highlightColor = if (totalDue > 0.01) MaterialTheme.colorScheme.error else semantic.success,
+                    modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+
+        if (balances.any { it.due > 0.005 }) {
+            item(key = "quick_pay_supplier") {
+                val dueSuppliers = remember(balances) {
+                    balances.filter { it.due > 0.005 }.sortedByDescending { it.due }
+                }
+                var quickSupName by remember(dueSuppliers) {
+                    mutableStateOf(dueSuppliers.firstOrNull()?.supplier ?: "")
+                }
+                val quickSup = dueSuppliers.find { it.supplier == quickSupName } ?: dueSuppliers.firstOrNull()
+                var quickPayAmt by remember(quickSup?.supplier) { mutableStateOf("") }
+                var quickPayNote by remember(quickSup?.supplier) { mutableStateOf("") }
+
+                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    FirozaSectionCard(
+                        title = str(StrKey.quickPaySupplier),
+                        headerAction = quickSup?.let { qs ->
+                            {
+                                AssistChip(
+                                    onClick = { quickPayAmt = Formatters.moneyInput(qs.due) },
+                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(qs.due)})") }
+                                )
+                            }
+                        }
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FirozaEntityDropdown(
+                                label = str(StrKey.supplier),
+                                selectedText = quickSup?.let {
+                                    "${it.supplier} · ${str(StrKey.due)}: ${Formatters.money(it.due)}"
+                                } ?: "",
+                                items = dueSuppliers,
+                                itemLabel = { it.supplier },
+                                itemSubLabel = {
+                                    "${str(StrKey.purchases)}: ${Formatters.money(it.purchaseTotal)} · ${str(StrKey.due)}: ${Formatters.money(it.due)}"
+                                },
+                                isSelected = { it.supplier == quickSup?.supplier },
+                                searchable = dueSuppliers.size > 6,
+                                searchFilter = { s, q -> s.supplier.lowercase().contains(q) },
+                                leadingIcon = Icons.Default.Store,
+                                onSelect = { quickSupName = it.supplier },
+                                modifier = Modifier.fillMaxWidth().testTag("supplier_quick_pay_dropdown")
+                            )
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 280.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    OutlinedTextField(
+                                        value = quickPayAmt,
+                                        onValueChange = { quickPayAmt = it },
+                                        label = { Text(str(StrKey.amount)) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = mod
+                                    )
+                                },
+                                second = { mod ->
+                                    OutlinedTextField(
+                                        value = quickPayNote,
+                                        onValueChange = { quickPayNote = it },
+                                        label = { Text(str(StrKey.note)) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        modifier = mod
+                                    )
+                                }
+                            )
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 280.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    Button(
+                                        onClick = {
+                                            val target = quickSup ?: return@Button
+                                            val amt = quickPayAmt.toDoubleOrNull() ?: 0.0
+                                            if (amt <= 0) {
+                                                onShowToast("Positive amount required")
+                                                return@Button
+                                            }
+                                            if (amt > target.due + 0.005) {
+                                                onShowToast(exceedsDueMsg)
+                                                return@Button
+                                            }
+                                            onPaySupplier(target.supplier, amt, quickPayNote.ifBlank { null }) {
+                                                quickPayAmt = ""
+                                                quickPayNote = ""
+                                            }
+                                        },
+                                        enabled = !busy && quickSup != null && quickPayAmt.isNotBlank(),
+                                        shape = FirozaButtonShape,
+                                        modifier = mod.heightIn(min = 48.dp)
+                                    ) {
+                                        Text(str(StrKey.paySupplier))
+                                    }
+                                },
+                                second = { mod ->
+                                    quickSup?.let { qs ->
+                                        OutlinedButton(
+                                            onClick = { onNavigateToPurchase(qs.supplier) },
+                                            shape = FirozaButtonShape,
+                                            modifier = mod.heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(str(StrKey.receiveStock))
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -174,30 +301,40 @@ fun SupplierDuesScreen(
                         placeholder = { Text(str(StrKey.searchSupplier)) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
                         modifier = Modifier.weight(1f).testTag("supplier_search_input")
                     )
                     OutlinedButton(
                         onClick = { exportCsvLauncher.launch("firoza_suppliers.csv") },
-                        modifier = Modifier.height(52.dp)
+                        shape = FirozaButtonShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(56.dp)
                     ) {
                         Icon(Icons.Default.Download, contentDescription = str(StrKey.export))
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    DateInputField(
-                        value = fromDate,
-                        onValueChange = { fromDate = it },
-                        label = str(StrKey.dateFrom),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DateInputField(
-                        value = toDate,
-                        onValueChange = { toDate = it },
-                        label = str(StrKey.dateTo),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                FirozaResponsivePair(
+                    minTwoColumnWidth = 300.dp,
+                    spacing = 8.dp,
+                    first = { mod ->
+                        DateInputField(
+                            value = fromDate,
+                            onValueChange = { fromDate = it },
+                            label = str(StrKey.dateFrom),
+                            modifier = mod
+                        )
+                    },
+                    second = { mod ->
+                        DateInputField(
+                            value = toDate,
+                            onValueChange = { toDate = it },
+                            label = str(StrKey.dateTo),
+                            modifier = mod
+                        )
+                    }
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -209,7 +346,7 @@ fun SupplierDuesScreen(
                         onClick = { dueOnly = !dueOnly },
                         label = { Text(str(StrKey.dueOnly)) }
                     )
-                    OutlinedButton(onClick = onNavigateToProducts) {
+                    OutlinedButton(onClick = onNavigateToProducts, shape = FirozaButtonShape, modifier = Modifier.heightIn(min = 44.dp)) {
                         Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(str(StrKey.receiveStock))
@@ -233,17 +370,11 @@ fun SupplierDuesScreen(
                 Card(
                     modifier = Modifier
                         .widthIn(max = 880.dp)
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        .fillMaxWidth(),
+                    shape = FirozaCardShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                 ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
@@ -283,6 +414,16 @@ fun SupplierDuesScreen(
                                 if (isExpanded) {
                                     HorizontalDivider()
 
+                                    OutlinedButton(
+                                        onClick = { onNavigateToPurchase(sup.supplier) },
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                    ) {
+                                        Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("${str(StrKey.quickPurchase)} (${sup.supplier})")
+                                    }
+
                                     if (sup.due > 0.005) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -298,23 +439,33 @@ fun SupplierDuesScreen(
                                                 label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(sup.due)})") }
                                             )
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                            OutlinedTextField(
-                                                value = payAmt,
-                                                onValueChange = { payAmt = it },
-                                                label = { Text(str(StrKey.amount)) },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                modifier = Modifier.weight(1f).testTag("supplier_pay_amt_${sup.supplier}")
-                                            )
-                                            OutlinedTextField(
-                                                value = payNote,
-                                                onValueChange = { payNote = it },
-                                                label = { Text(str(StrKey.note)) },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
+                                        FirozaResponsivePair(
+                                            minTwoColumnWidth = 280.dp,
+                                            spacing = 8.dp,
+                                            first = { mod ->
+                                                OutlinedTextField(
+                                                    value = payAmt,
+                                                    onValueChange = { payAmt = it },
+                                                    label = { Text(str(StrKey.amount)) },
+                                                    singleLine = true,
+                                                    shape = FirozaFieldShape,
+                                                    colors = firozaFieldColors(),
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = mod.testTag("supplier_pay_amt_${sup.supplier}")
+                                                )
+                                            },
+                                            second = { mod ->
+                                                OutlinedTextField(
+                                                    value = payNote,
+                                                    onValueChange = { payNote = it },
+                                                    label = { Text(str(StrKey.note)) },
+                                                    singleLine = true,
+                                                    shape = FirozaFieldShape,
+                                                    colors = firozaFieldColors(),
+                                                    modifier = mod
+                                                )
+                                            }
+                                        )
                                         Button(
                                             onClick = {
                                                 val amt = payAmt.toDoubleOrNull() ?: 0.0
@@ -332,7 +483,8 @@ fun SupplierDuesScreen(
                                                 }
                                             },
                                             enabled = !busy && payAmt.isNotBlank(),
-                                            modifier = Modifier.fillMaxWidth().testTag("supplier_pay_btn_${sup.supplier}")
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("supplier_pay_btn_${sup.supplier}")
                                         ) {
                                             Text(str(StrKey.paySupplier))
                                         }
@@ -354,7 +506,8 @@ fun SupplierDuesScreen(
                                                     context, lang, businessInfo, sup, ledger
                                                 )
                                             },
-                                            modifier = Modifier.testTag("supplier_print_ledger_${sup.supplier}")
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.heightIn(min = 42.dp).testTag("supplier_print_ledger_${sup.supplier}")
                                         ) {
                                             Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -365,10 +518,12 @@ fun SupplierDuesScreen(
                                     if (ledger.isEmpty()) {
                                         Text(str(StrKey.noData), style = MaterialTheme.typography.bodySmall)
                                     } else {
-                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             ledger.forEach { entry ->
                                                 Card(
-                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                                    shape = FirozaCardShape,
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                                 ) {
                                                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                         Row(
@@ -408,7 +563,8 @@ fun SupplierDuesScreen(
                                                                             entry.createdAt, entry.supplier, user.fullName,
                                                                             entry.amount, entry.note
                                                                         )
-                                                                    }
+                                                                    },
+                                                                    shape = FirozaButtonShape
                                                                 ) {
                                                                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                                                     Spacer(Modifier.width(4.dp))

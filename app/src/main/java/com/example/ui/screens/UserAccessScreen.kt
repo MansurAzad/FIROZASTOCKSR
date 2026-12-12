@@ -1,21 +1,29 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,12 +55,18 @@ import com.example.domain.CurrentUser
 import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaFormDialog
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.StatCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UserAccessScreen(
     currentUser: CurrentUser,
@@ -102,10 +117,33 @@ fun UserAccessScreen(
             modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard(label = str(StrKey.totalUsers), value = "${users.size}", modifier = Modifier.weight(1f))
-                StatCard(label = str(StrKey.ownerRole), value = "$ownerCount", modifier = Modifier.weight(1f))
-                StatCard(label = str(StrKey.active), value = "$activeCount", highlightColor = semantic.success, modifier = Modifier.weight(1f))
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth >= 420.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatCard(label = str(StrKey.totalUsers), value = "${users.size}", modifier = Modifier.weight(1f).fillMaxHeight())
+                        StatCard(label = str(StrKey.ownerRole), value = "$ownerCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        StatCard(label = str(StrKey.active), value = "$activeCount", highlightColor = semantic.success, modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatCard(label = str(StrKey.totalUsers), value = "${users.size}", modifier = Modifier.weight(1f).fillMaxHeight())
+                            StatCard(label = str(StrKey.ownerRole), value = "$ownerCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
+                        StatCard(
+                            label = str(StrKey.active),
+                            value = "$activeCount",
+                            highlightColor = semantic.success,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -114,10 +152,15 @@ fun UserAccessScreen(
                 placeholder = { Text(str(StrKey.accessSearch)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
                 modifier = Modifier.fillMaxWidth().testTag("access_search_input")
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 FilterChip(selected = filterMode == "all", onClick = { filterMode = "all" }, label = { Text(str(StrKey.allUsers)) })
                 FilterChip(selected = filterMode == "admin", onClick = { filterMode = "admin" }, label = { Text(str(StrKey.ownerRole)) })
                 FilterChip(selected = filterMode == "salesman", onClick = { filterMode = "salesman" }, label = { Text(str(StrKey.salesmanRole)) })
@@ -131,7 +174,8 @@ fun UserAccessScreen(
                     filtered.forEach { u ->
                         val isSelf = u.id == currentUser.id
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            shape = FirozaCardShape,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -185,7 +229,8 @@ fun UserAccessScreen(
                                 OutlinedButton(
                                     onClick = { editTarget = u },
                                     enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth().testTag("manage_access_btn_${u.id}")
+                                    shape = FirozaButtonShape,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("manage_access_btn_${u.id}")
                                 ) {
                                     Icon(Icons.Default.ManageAccounts, contentDescription = null)
                                     Spacer(Modifier.padding(start = 6.dp))
@@ -236,61 +281,14 @@ fun UserAccessScreen(
         var reason by remember { mutableStateOf("") }
         var err by remember { mutableStateOf<String?>(null) }
 
-        AlertDialog(
+        FirozaFormDialog(
+            title = str(StrKey.manageAccess),
+            subtitle = target.fullName,
             onDismissRequest = { editTarget = null },
-            title = { Text("${str(StrKey.manageAccess)} · ${target.fullName}") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(str(StrKey.accessConfirm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (isSelf) {
-                        Text(str(StrKey.selfProtected), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    }
-
-                    Text(str(StrKey.role), fontWeight = FontWeight.SemiBold)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = role == "admin", onClick = { role = "admin" }, enabled = !isSelf)
-                        Text(str(StrKey.ownerRole))
-                        Spacer(Modifier.padding(horizontal = 8.dp))
-                        RadioButton(selected = role == "salesman", onClick = { role = "salesman" }, enabled = !isSelf)
-                        Text(str(StrKey.salesmanRole))
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(str(StrKey.active))
-                        Switch(checked = active, onCheckedChange = { active = it }, enabled = !isSelf)
-                    }
-
-                    if (role == "salesman") {
-                        HorizontalDivider()
-                        Text(str(StrKey.permissions), fontWeight = FontWeight.SemiBold)
-                        PermissionToggleRow(str(StrKey.sales), pSales) { pSales = it }
-                        PermissionToggleRow(str(StrKey.returnGoods), pReturns) { pReturns = it }
-                        PermissionToggleRow(str(StrKey.retailers), pRet) { pRet = it }
-                        PermissionToggleRow(str(StrKey.collectPayment), pPay) { pPay = it }
-                    }
-
-                    OutlinedTextField(
-                        value = reason,
-                        onValueChange = { reason = it; err = null },
-                        label = { Text(str(StrKey.reason)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("access_reason_input")
-                    )
-
-                    if (err != null) {
-                        Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
+            actions = {
+                TextButton(onClick = { editTarget = null }, shape = FirozaButtonShape) { Text(str(StrKey.cancel)) }
                 Button(
+                    shape = FirozaButtonShape,
                     onClick = {
                         if (reason.trim().length < 3) {
                             err = "Reason must be at least 3 characters"
@@ -309,11 +307,76 @@ fun UserAccessScreen(
                 ) {
                     Text(str(StrKey.confirm))
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { editTarget = null }) { Text(str(StrKey.cancel)) }
             }
-        )
+        ) {
+            Text(str(StrKey.accessConfirm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (isSelf) {
+                Text(str(StrKey.selfProtected), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Text(str(StrKey.role), fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isSelf) { role = "admin" }
+                        .padding(end = 10.dp)
+                ) {
+                    RadioButton(selected = role == "admin", onClick = { role = "admin" }, enabled = !isSelf)
+                    Text(str(StrKey.ownerRole))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isSelf) { role = "salesman" }
+                        .padding(end = 10.dp)
+                ) {
+                    RadioButton(selected = role == "salesman", onClick = { role = "salesman" }, enabled = !isSelf)
+                    Text(str(StrKey.salesmanRole))
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = !isSelf) { active = !active }
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(str(StrKey.active), fontWeight = FontWeight.Medium)
+                Switch(checked = active, onCheckedChange = { active = it }, enabled = !isSelf)
+            }
+
+            if (role == "salesman") {
+                HorizontalDivider()
+                Text(str(StrKey.permissions), fontWeight = FontWeight.SemiBold)
+                PermissionToggleRow(str(StrKey.sales), pSales) { pSales = it }
+                PermissionToggleRow(str(StrKey.returnGoods), pReturns) { pReturns = it }
+                PermissionToggleRow(str(StrKey.retailers), pRet) { pRet = it }
+                PermissionToggleRow(str(StrKey.collectPayment), pPay) { pPay = it }
+            }
+
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it; err = null },
+                label = { Text(str(StrKey.reason)) },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("access_reason_input")
+            )
+
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
@@ -324,7 +387,11 @@ private fun PermissionToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

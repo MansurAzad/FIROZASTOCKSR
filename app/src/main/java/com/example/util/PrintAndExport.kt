@@ -1,12 +1,15 @@
 package com.example.util
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.util.Base64
+import androidx.core.content.FileProvider
+import java.io.File
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -468,5 +471,21 @@ object PrintAndExport {
             </table>
         """.trimIndent()
         printHtml(context, "Firoza_Supplier_${balance.supplier.take(12)}", wrapHtmlDocument(context, business, "${t(StrKey.supplierLedger)} - ${balance.supplier}", body))
+    }
+
+    fun shareBackupJson(context: Context, fileName: String, jsonText: String) {
+        val dir = File(context.cacheDir, "backups").apply { mkdirs() }
+        // Clean previous temporary backup exports to keep cache tidy
+        dir.listFiles()?.forEach { old -> old.delete() }
+        val file = File(dir, fileName)
+        file.writeText(jsonText, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, fileName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, fileName))
     }
 }

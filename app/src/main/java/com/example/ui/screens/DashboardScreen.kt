@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +67,8 @@ import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.components.DealerRiskSection
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.QuickActionPill
 import com.example.ui.components.SalesmanSummaryView
@@ -307,8 +311,8 @@ fun DashboardScreen(
                 ) {
                     baseKpis.chunked(kpiColumns).forEach { rowSpecs ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             rowSpecs.forEach { spec ->
                                 StatCard(
@@ -318,11 +322,11 @@ fun DashboardScreen(
                                     highlightColor = spec.highlightColor,
                                     icon = spec.icon,
                                     onClick = spec.onClick,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
                                 )
                             }
                             repeat(kpiColumns - rowSpecs.size) {
-                                Spacer(Modifier.weight(1f))
+                                Spacer(Modifier.weight(1f).fillMaxHeight())
                             }
                         }
                     }
@@ -339,6 +343,7 @@ fun DashboardScreen(
                                     onClick = {
                                         PrintAndExport.printOverdueRetailers(context, lang, businessInfo, insights.overdue)
                                     },
+                                    shape = FirozaButtonShape,
                                     modifier = Modifier.testTag("dashboard_print_overdue_btn")
                                 ) {
                                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -477,6 +482,7 @@ fun DashboardScreen(
                             headerAction = {
                                 OutlinedButton(
                                     onClick = { exportCsvLauncher.launch("firoza_salesmen_summary.csv") },
+                                    shape = FirozaButtonShape,
                                     modifier = Modifier.testTag("dashboard_export_salesmen_btn")
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -491,12 +497,12 @@ fun DashboardScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     salesmanRows.forEach { s ->
                                         Card(
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                                            shape = FirozaCardShape,
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(FirozaCardShape)
                                                 .clickable { onNavigateToSettlement(s.salesmanId) }
                                         ) {
                                             Row(

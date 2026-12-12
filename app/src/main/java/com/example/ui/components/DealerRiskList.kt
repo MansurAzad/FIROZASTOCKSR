@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +70,7 @@ fun DealerRiskSection(
             Button(
                 onClick = onAssessRisk,
                 enabled = !busy && risks.isNotEmpty(),
+                shape = FirozaButtonShape,
                 modifier = Modifier.testTag("assess_dealer_risk_btn")
             ) {
                 Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -107,7 +109,8 @@ fun DealerRiskSection(
                     }
 
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        shape = FirozaCardShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -183,7 +186,8 @@ fun DealerRiskSection(
                             ) {
                                 OutlinedButton(
                                     onClick = { onOpenRetailers(row.facts.id) },
-                                    modifier = Modifier.testTag("risk_ledger_${row.facts.id}")
+                                    shape = FirozaButtonShape,
+                                    modifier = Modifier.heightIn(min = 44.dp).testTag("risk_ledger_${row.facts.id}")
                                 ) {
                                     Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -195,7 +199,8 @@ fun DealerRiskSection(
                                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${row.facts.phone}"))
                                             context.startActivity(intent)
                                         },
-                                        modifier = Modifier.testTag("risk_call_${row.facts.id}")
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.heightIn(min = 44.dp).testTag("risk_call_${row.facts.id}")
                                     ) {
                                         Icon(Icons.Default.Call, contentDescription = str(StrKey.phone), modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -204,12 +209,13 @@ fun DealerRiskSection(
                                 }
                                 OutlinedButton(
                                     onClick = { pendingBlockTarget = row },
+                                    shape = FirozaButtonShape,
                                     colors = if (!row.facts.blocked) {
                                         ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                                     } else {
                                         ButtonDefaults.outlinedButtonColors(contentColor = semantic.success)
                                     },
-                                    modifier = Modifier.testTag("risk_block_btn_${row.facts.id}")
+                                    modifier = Modifier.heightIn(min = 44.dp).testTag("risk_block_btn_${row.facts.id}")
                                 ) {
                                     Icon(
                                         imageVector = if (row.facts.blocked) Icons.Default.CheckCircle else Icons.Default.Block,
@@ -235,6 +241,7 @@ fun DealerRiskSection(
         val nextBlocked = !target.facts.blocked
         AlertDialog(
             onDismissRequest = { pendingBlockTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
                     if (nextBlocked) "${str(StrKey.blockDealer)}: ${target.facts.name}"
@@ -248,6 +255,7 @@ fun DealerRiskSection(
                 Button(
                     colors = if (nextBlocked) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                     else ButtonDefaults.buttonColors(),
+                    shape = FirozaButtonShape,
                     onClick = {
                         onSetBlock(target.facts.id, nextBlocked)
                         pendingBlockTarget = null
@@ -258,7 +266,7 @@ fun DealerRiskSection(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingBlockTarget = null }) {
+                TextButton(onClick = { pendingBlockTarget = null }, shape = FirozaButtonShape) {
                     Text(str(StrKey.cancel))
                 }
             }

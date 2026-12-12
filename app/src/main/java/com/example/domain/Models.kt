@@ -279,6 +279,44 @@ data class BackupSummary(
     val counts: Map<String, Int>
 )
 
+data class LastBackupMeta(
+    val exportedAt: Long,
+    val totalRecords: Int,
+    val countsSummary: String
+)
+
+data class SafetySnapshotMeta(
+    val exportId: String,
+    val createdAt: Long,
+    val reasonTag: String
+)
+
+data class BackupPreviewInfo(
+    val valid: Boolean,
+    val version: Int,
+    val exportedAtIso: String,
+    val businessName: String?,
+    val checksumStatus: String, // "verified" | "legacy" | "corrupted" | "invalid"
+    val errorMessage: String?,
+    val counts: Map<String, Int>,
+    val hasUsers: Boolean,
+    val hasBusinessInfo: Boolean,
+    val hasAuditLogs: Boolean,
+    val hasRiskAndBlocks: Boolean
+)
+
+data class RestoreOptions(
+    val restoreUsersAndAccess: Boolean = true,
+    val restoreBusinessInfoAndLang: Boolean = true,
+    val restoreRiskAndBlocks: Boolean = true,
+    val restoreAuditLogs: Boolean = true
+)
+
+enum class ResetMode {
+    BUSINESS_ONLY,
+    FACTORY_FULL
+}
+
 sealed interface RecordUpdateValues {
     data class ProductValues(val name: String, val model: String?, val sellingPrice: Double) : RecordUpdateValues
     data class RetailerValues(val name: String, val phone: String?, val address: String?) : RecordUpdateValues

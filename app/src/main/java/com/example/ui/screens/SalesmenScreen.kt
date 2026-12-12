@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,12 +58,17 @@ import com.example.domain.SalesmanSummaryData
 import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaResponsivePair
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.RecordActionDialog
 import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
 import com.example.ui.components.SalesmanSummaryView
 import com.example.ui.components.StatusPill
+import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.flow.Flow
 
@@ -116,32 +118,46 @@ fun SalesmenScreen(
                             onValueChange = { fullName = it },
                             label = { Text(str(StrKey.fullName)) },
                             singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
                             modifier = Modifier.fillMaxWidth().testTag("salesman_name_input")
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = { phone = it },
-                                label = { Text(str(StrKey.phone)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                modifier = Modifier.weight(1f).testTag("salesman_phone_input")
-                            )
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = { email = it },
-                                label = { Text(str(StrKey.email)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                modifier = Modifier.weight(1f).testTag("salesman_email_input")
-                            )
-                        }
+                        FirozaResponsivePair(
+                            minTwoColumnWidth = 280.dp,
+                            spacing = 8.dp,
+                            first = { mod ->
+                                OutlinedTextField(
+                                    value = phone,
+                                    onValueChange = { phone = it },
+                                    label = { Text(str(StrKey.phone)) },
+                                    singleLine = true,
+                                    shape = FirozaFieldShape,
+                                    colors = firozaFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    modifier = mod.testTag("salesman_phone_input")
+                                )
+                            },
+                            second = { mod ->
+                                OutlinedTextField(
+                                    value = email,
+                                    onValueChange = { email = it },
+                                    label = { Text(str(StrKey.email)) },
+                                    singleLine = true,
+                                    shape = FirozaFieldShape,
+                                    colors = firozaFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                    modifier = mod.testTag("salesman_email_input")
+                                )
+                            }
+                        )
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text(str(StrKey.password)) },
                             supportingText = { Text(str(StrKey.passwordGuidance)) },
                             singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth().testTag("salesman_password_input")
                         )
@@ -158,6 +174,7 @@ fun SalesmenScreen(
                                 password = ""
                             },
                             enabled = !busy && fullName.isNotBlank() && email.isNotBlank() && password.length >= 12,
+                            shape = FirozaButtonShape,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_salesman_btn")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null)
@@ -176,6 +193,8 @@ fun SalesmenScreen(
                 placeholder = { Text(str(StrKey.searchSalesman)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
                 modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth().testTag("salesman_search_input")
             )
         }
@@ -192,17 +211,11 @@ fun SalesmenScreen(
                 Card(
                     modifier = Modifier
                         .widthIn(max = 880.dp)
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        .fillMaxWidth(),
+                    shape = FirozaCardShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(

@@ -78,6 +78,11 @@ object Formatters {
         return "৳" + moneyFmt.format(clean)
     }
 
+    fun moneyInput(value: Double?): String {
+        val safe = value ?: 0.0
+        return if (safe % 1.0 == 0.0) safe.toLong().toString() else safe.toString()
+    }
+
     fun formatDate(epochMillis: Long): String {
         return Instant.ofEpochMilli(epochMillis)
             .atZone(DHAKA_ZONE)

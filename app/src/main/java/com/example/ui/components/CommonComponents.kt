@@ -4,17 +4,26 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarToday
@@ -31,14 +40,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,18 +59,169 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.domain.BusinessInfo
 import com.example.domain.RecordUpdateValues
 import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.theme.LocalSemanticColors
+
+val FirozaFieldShape = RoundedCornerShape(12.dp)
+val FirozaButtonShape = RoundedCornerShape(12.dp)
+val FirozaCardShape = RoundedCornerShape(16.dp)
+
+@Composable
+fun firozaFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.78f),
+    disabledBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+)
+
+@Composable
+fun FirozaResponsivePair(
+    modifier: Modifier = Modifier,
+    minTwoColumnWidth: Dp = 320.dp,
+    spacing: Dp = 10.dp,
+    firstWeight: Float = 1f,
+    secondWeight: Float = 1f,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        if (maxWidth >= minTwoColumnWidth) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.Top
+            ) {
+                first(Modifier.weight(firstWeight))
+                second(Modifier.weight(secondWeight))
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+fun FirozaFormDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    headerTrailing: (@Composable () -> Unit)? = null,
+    maxWidth: Dp = 540.dp,
+    scrollableBody: Boolean = true,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = maxWidth)
+                .heightIn(max = 680.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    headerTrailing?.invoke()
+                    IconButton(onClick = onDismissRequest) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = str(StrKey.cancel),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                val bodyMod = if (scrollableBody) {
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                } else {
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                }
+
+                Column(
+                    modifier = bodyMod,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun StatCard(
@@ -72,13 +235,22 @@ fun StatCard(
 ) {
     val accent = highlightColor ?: MaterialTheme.colorScheme.primary
     Card(
-        modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
-        shape = RoundedCornerShape(16.dp),
+        modifier = if (onClick != null) {
+            modifier.clip(FirozaCardShape).clickable(onClick = onClick)
+        } else {
+            modifier
+        },
+        shape = FirozaCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -107,12 +279,14 @@ fun StatCard(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = highlightColor ?: MaterialTheme.colorScheme.onSurface
+                color = highlightColor ?: MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtext.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
@@ -134,7 +308,7 @@ fun QuickActionPill(
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
     contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
 ) {
     Surface(
@@ -142,7 +316,7 @@ fun QuickActionPill(
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
         contentColor = contentColor,
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.14f)),
+        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.16f)),
         modifier = modifier
     ) {
         Row(
@@ -162,6 +336,7 @@ fun QuickActionPill(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FirozaSectionCard(
     title: String? = null,
@@ -172,28 +347,33 @@ fun FirozaSectionCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = FirozaCardShape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             if (title != null || headerAction != null) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (title != null) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .padding(end = 8.dp)
                         )
                     }
                     if (headerAction != null) {
-                        headerAction()
+                        Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                            headerAction()
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -220,7 +400,9 @@ fun StatusPill(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         )
     }
 }
@@ -231,20 +413,25 @@ fun EmptyStateBanner(
     icon: ImageVector = Icons.Default.Inventory2,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 24.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = FirozaCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 24.dp, horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(36.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(34.dp)
             )
-            Spacer(Modifier.height(8.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
@@ -309,138 +496,53 @@ fun RecordActionDialog(
     var field1 by remember { mutableStateOf(initialField1) }
     var field2 by remember { mutableStateOf(initialField2) }
     var field3 by remember { mutableStateOf(initialField3) }
+
+    var prodBrand by remember {
+        mutableStateOf(
+            if (editKind == RecordEditKind.PRODUCT) CatalogPresets.extractBrandFromName(initialField1) ?: ""
+            else ""
+        )
+    }
+    var prodModelName by remember {
+        mutableStateOf(
+            if (editKind == RecordEditKind.PRODUCT) CatalogPresets.stripBrandPrefix(initialField1)
+            else initialField1
+        )
+    }
+    val parsedSpec = remember(initialField2, editKind) {
+        if (editKind == RecordEditKind.PRODUCT) CatalogPresets.parseVariantSpec(initialField2)
+        else Triple("", "", "")
+    }
+    var prodRamRom by remember { mutableStateOf(parsedSpec.first) }
+    var prodColor by remember { mutableStateOf(parsedSpec.second) }
+    var prodExtraSpec by remember { mutableStateOf(parsedSpec.third) }
+
     var reason by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    FirozaFormDialog(
+        title = if (isDelete) "${str(StrKey.remove)}: $initialTitle" else "${str(StrKey.edit)}: $initialTitle",
         onDismissRequest = onDismiss,
-        icon = if (isDelete) {
-            { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
-        } else null,
-        title = {
-            Text(
-                if (isDelete) "${str(StrKey.remove)}: $initialTitle"
-                else "${str(StrKey.edit)}: $initialTitle"
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (isDelete) {
-                    Text(
-                        text = str(StrKey.deleteWarning),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                } else {
-                    when (editKind) {
-                        RecordEditKind.PRODUCT -> {
-                            OutlinedTextField(
-                                value = field1,
-                                onValueChange = { field1 = it },
-                                label = { Text(str(StrKey.labelName)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = field2,
-                                onValueChange = { field2 = it },
-                                label = { Text(str(StrKey.model)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = field3,
-                                onValueChange = { field3 = it },
-                                label = { Text(str(StrKey.sellingPrice)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        RecordEditKind.RETAILER -> {
-                            OutlinedTextField(
-                                value = field1,
-                                onValueChange = { field1 = it },
-                                label = { Text(str(StrKey.labelName)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = field2,
-                                onValueChange = { field2 = it },
-                                label = { Text(str(StrKey.phone)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = field3,
-                                onValueChange = { field3 = it },
-                                label = { Text(str(StrKey.address)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        RecordEditKind.PROFILE -> {
-                            OutlinedTextField(
-                                value = field1,
-                                onValueChange = { field1 = it },
-                                label = { Text(str(StrKey.fullName)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = field2,
-                                onValueChange = { field2 = it },
-                                label = { Text(str(StrKey.phone)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        RecordEditKind.AMOUNT_NOTE -> {
-                            OutlinedTextField(
-                                value = field1,
-                                onValueChange = { field1 = it },
-                                label = { Text(str(StrKey.amount)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = field2,
-                                onValueChange = { field2 = it },
-                                label = { Text(str(StrKey.note)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        null -> {}
-                    }
-                }
-                OutlinedTextField(
-                    value = reason,
-                    onValueChange = { reason = it; localError = null },
-                    label = { Text(str(StrKey.reason)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("record_action_reason_input")
+        headerTrailing = if (isDelete) {
+            {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(22.dp)
                 )
-                if (localError != null) {
-                    Text(
-                        text = localError!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
             }
-        },
-        confirmButton = {
+        } else null,
+        actions = {
+            TextButton(onClick = onDismiss) {
+                Text(str(StrKey.cancel))
+            }
+            Spacer(Modifier.width(8.dp))
             Button(
                 colors = if (isDelete) {
                     ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 } else ButtonDefaults.buttonColors(),
+                shape = FirozaButtonShape,
                 modifier = Modifier.testTag("record_action_confirm_btn"),
                 onClick = {
                     val cleanReason = reason.trim()
@@ -454,10 +556,12 @@ fun RecordActionDialog(
                         val values: RecordUpdateValues? = when (editKind) {
                             RecordEditKind.PRODUCT -> {
                                 val price = field3.toDoubleOrNull()
-                                if (field1.isBlank() || price == null || price < 0) {
+                                val composedName = CatalogPresets.composeProductName(prodBrand, prodModelName)
+                                val composedModel = CatalogPresets.buildVariantSpec(prodRamRom, prodColor, prodExtraSpec)
+                                if (composedName.isBlank() || price == null || price < 0) {
                                     localError = "Valid name & price required"
                                     null
-                                } else RecordUpdateValues.ProductValues(field1, field2.ifBlank { null }, price)
+                                } else RecordUpdateValues.ProductValues(composedName, composedModel, price)
                             }
                             RecordEditKind.RETAILER -> {
                                 if (field1.isBlank()) {
@@ -488,13 +592,175 @@ fun RecordActionDialog(
             ) {
                 Text(if (isDelete) str(StrKey.remove) else str(StrKey.save))
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(str(StrKey.cancel))
+        }
+    ) {
+        if (isDelete) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                shape = FirozaFieldShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+            ) {
+                Text(
+                    text = str(StrKey.deleteWarning),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else {
+            when (editKind) {
+                RecordEditKind.PRODUCT -> {
+                    FirozaComboDropdown(
+                        value = prodBrand,
+                        onValueChange = { prodBrand = it },
+                        label = str(StrKey.brand),
+                        options = CatalogPresets.DEFAULT_MOBILE_BRANDS,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = prodModelName,
+                        onValueChange = { prodModelName = it },
+                        label = { Text(str(StrKey.modelName)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 340.dp,
+                        first = { mod ->
+                            FirozaComboDropdown(
+                                value = prodRamRom,
+                                onValueChange = { prodRamRom = it },
+                                label = str(StrKey.ramStorage),
+                                options = CatalogPresets.RAM_ROM_OPTIONS,
+                                modifier = mod
+                            )
+                        },
+                        second = { mod ->
+                            ColorVariationDropdown(
+                                value = prodColor,
+                                onValueChange = { prodColor = it },
+                                modifier = mod
+                            )
+                        }
+                    )
+                    if (prodExtraSpec.isNotBlank()) {
+                        OutlinedTextField(
+                            value = prodExtraSpec,
+                            onValueChange = { prodExtraSpec = it },
+                            label = { Text(str(StrKey.model)) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedTextField(
+                        value = field3,
+                        onValueChange = { field3 = it },
+                        label = { Text(str(StrKey.sellingPrice)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                RecordEditKind.RETAILER -> {
+                    OutlinedTextField(
+                        value = field1,
+                        onValueChange = { field1 = it },
+                        label = { Text(str(StrKey.labelName)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = field2,
+                        onValueChange = { field2 = it },
+                        label = { Text(str(StrKey.phone)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = field3,
+                        onValueChange = { field3 = it },
+                        label = { Text(str(StrKey.address)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                RecordEditKind.PROFILE -> {
+                    OutlinedTextField(
+                        value = field1,
+                        onValueChange = { field1 = it },
+                        label = { Text(str(StrKey.fullName)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = field2,
+                        onValueChange = { field2 = it },
+                        label = { Text(str(StrKey.phone)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                RecordEditKind.AMOUNT_NOTE -> {
+                    OutlinedTextField(
+                        value = field1,
+                        onValueChange = { field1 = it },
+                        label = { Text(str(StrKey.amount)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = field2,
+                        onValueChange = { field2 = it },
+                        label = { Text(str(StrKey.note)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                null -> {}
             }
         }
-    )
+        OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it; localError = null },
+            label = { Text(str(StrKey.reason)) },
+            singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("record_action_reason_input")
+        )
+        if (localError != null) {
+            Text(
+                text = localError!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
 }
 
 @Composable
@@ -507,35 +773,14 @@ fun BusinessInfoDialog(
     var address by remember { mutableStateOf(initial.address) }
     var phone by remember { mutableStateOf(initial.phone) }
 
-    AlertDialog(
+    FirozaFormDialog(
+        title = str(StrKey.businessInfo),
         onDismissRequest = onDismiss,
-        title = { Text(str(StrKey.businessInfo)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(str(StrKey.labelName)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    label = { Text(str(StrKey.address)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it },
-                    label = { Text(str(StrKey.phone)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        actions = {
+            OutlinedButton(onClick = onDismiss, shape = FirozaButtonShape) {
+                Text(str(StrKey.cancel))
             }
-        },
-        confirmButton = {
+            Spacer(Modifier.width(8.dp))
             Button(
                 onClick = {
                     onSave(
@@ -546,15 +791,41 @@ fun BusinessInfoDialog(
                         )
                     )
                 },
+                shape = FirozaButtonShape,
                 modifier = Modifier.testTag("business_info_save_btn")
             ) {
                 Text(str(StrKey.save))
             }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text(str(StrKey.cancel)) }
         }
-    )
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(str(StrKey.labelName)) },
+            singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it },
+            label = { Text(str(StrKey.address)) },
+            singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = phone,
+            onValueChange = { phone = it },
+            label = { Text(str(StrKey.phone)) },
+            singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -565,8 +836,8 @@ fun PermissionDisabledBanner(
     val semantic = LocalSemanticColors.current
     Surface(
         color = semantic.warningContainer,
-        border = BorderStroke(1.dp, semantic.warning),
-        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, semantic.warning.copy(alpha = 0.7f)),
+        shape = FirozaFieldShape,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -603,18 +874,37 @@ fun DateInputField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = { Text("YYYY-MM-DD") },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text("YYYY-MM-DD", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
+        shape = FirozaFieldShape,
+        colors = firozaFieldColors(),
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 4.dp)
+            ) {
                 if (allowClear && value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = str(StrKey.clear))
+                    IconButton(
+                        onClick = { onValueChange("") },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = str(StrKey.clear),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
-                IconButton(onClick = { openPicker = true }) {
-                    Icon(Icons.Default.CalendarToday, contentDescription = str(StrKey.date))
+                IconButton(
+                    onClick = { openPicker = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Default.CalendarToday,
+                        contentDescription = str(StrKey.date),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         },

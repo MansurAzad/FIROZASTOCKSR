@@ -2,10 +2,13 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -32,7 +36,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +95,9 @@ fun CartBuilder(
     val cartByProductId = remember(cart) { cart.associateBy { it.productId } }
 
     var catalogSearch by remember { mutableStateOf("") }
+    var selectedBrand by remember { mutableStateOf<String?>(null) }
+    var selectedColor by remember { mutableStateOf<String?>(null) }
+    var quickPickProductId by remember { mutableStateOf<String?>(null) }
     // 0 = All, 1 = Smartphone, 2 = Button Phone, 3 = Selected only
     var typeFilter by remember { mutableIntStateOf(0) }
     val expandedProducts = remember { mutableStateMapOf<String, Boolean>() }
@@ -112,21 +120,35 @@ fun CartBuilder(
         }
     }
 
-    val filteredCatalog = remember(eligibleProducts, catalogSearch, typeFilter, cartByProductId, availableImeisByProduct) {
+    val availableBrands = remember(eligibleProducts) {
+        CatalogPresets.extractAllBrands(eligibleProducts)
+    }
+    val availableColors = remember(eligibleProducts) {
+        CatalogPresets.extractColorsFromProducts(eligibleProducts)
+    }
+
+    val filteredCatalog = remember(eligibleProducts, catalogSearch, typeFilter, selectedBrand, selectedColor, quickPickProductId, cartByProductId, availableImeisByProduct) {
         val q = catalogSearch.trim().lowercase()
-        eligibleProducts.filter { p ->
+        val list = eligibleProducts.filter { p ->
             val matchesType = when (typeFilter) {
                 1 -> p.isSmartphone
                 2 -> !p.isSmartphone
                 3 -> p.id in cartByProductId
                 else -> true
             }
+            val matchesBrand = CatalogPresets.productMatchesBrand(p, selectedBrand)
+            val matchesColor = CatalogPresets.productMatchesColor(p, selectedColor)
             val imeiList = availableImeisByProduct[p.id].orEmpty()
             val matchesSearch = q.isEmpty() ||
                 p.name.lowercase().contains(q) ||
                 (p.model?.lowercase()?.contains(q) == true) ||
                 imeiList.any { it.lowercase().contains(q) }
-            matchesType && matchesSearch
+            matchesType && matchesBrand && matchesColor && matchesSearch
+        }
+        if (quickPickProductId != null) {
+            list.sortedByDescending { it.id == quickPickProductId }
+        } else {
+            list
         }
     }
 
@@ -235,7 +257,12 @@ fun CartBuilder(
         if (eligibleProducts.isNotEmpty()) {
             FirozaSectionCard(title = str(StrKey.multiSelectCatalog)) {
                 Column(
-                    modifier = Modifier.animateContentSize(),
+                    modifier = Modifier.animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedTextField(
@@ -251,9 +278,71 @@ fun CartBuilder(
                             }
                         },
                         singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("cart_catalog_search_input")
+                    )
+
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 310.dp,
+                        first = { mod ->
+                            BrandFilterDropdown(
+                                selectedBrand = selectedBrand,
+                                brands = availableBrands,
+                                onSelectBrand = {
+                                    selectedBrand = it
+                                    quickPickProductId = null
+                                },
+                                modifier = mod.testTag("cart_brand_dropdown")
+                            )
+                        },
+                        second = { mod ->
+                            ColorFilterDropdown(
+                                selectedColor = selectedColor,
+                                colors = availableColors,
+                                onSelectColor = {
+                                    selectedColor = it
+                                    quickPickProductId = null
+                                },
+                                modifier = mod.testTag("cart_color_dropdown")
+                            )
+                        }
+                    )
+
+                    val quickSelectedProd = filteredCatalog.find { it.id == quickPickProductId }
+                    FirozaEntityDropdown(
+                        label = str(StrKey.selectProduct),
+                        selectedText = quickSelectedProd?.let {
+                            "${it.name}${it.model?.let { m -> " ($m)" } ?: ""} · ${Formatters.money(it.sellingPrice)}"
+                        } ?: "",
+                        items = filteredCatalog,
+                        itemLabel = { p ->
+                            "${p.name}${p.model?.let { m -> " ($m)" } ?: ""}"
+                        },
+                        itemSubLabel = { p ->
+                            val qty = cartByProductId[p.id]?.qty ?: 0
+                            val avail = availFor(p)
+                            "${Formatters.money(p.sellingPrice)} · ${str(StrKey.stock)}: $avail" +
+                                if (qty > 0) " · ${str(StrKey.selectedCountLabel)}: $qty" else ""
+                        },
+                        isSelected = { it.id == quickPickProductId || it.id in cartByProductId },
+                        searchable = true,
+                        searchFilter = { p, q ->
+                            p.name.lowercase().contains(q) || (p.model?.lowercase()?.contains(q) == true)
+                        },
+                        onSelect = { p ->
+                            quickPickProductId = p.id
+                            if (p.isSmartphone) {
+                                expandedProducts[p.id] = true
+                            } else if ((cartByProductId[p.id]?.qty ?: 0) == 0 && availFor(p) > 0) {
+                                setButtonQty(p, 1)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cart_quick_product_dropdown")
                     )
 
                     Row(
@@ -349,24 +438,26 @@ fun CartBuilder(
                                         color = if (isSelected) {
                                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
                                         } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                                            MaterialTheme.colorScheme.surfaceContainerLow
                                         },
                                         border = BorderStroke(
                                             1.dp,
-                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
                                             else MaterialTheme.colorScheme.outlineVariant
                                         )
                                     ) {
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(10.dp),
+                                                .padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clickable { expandedProducts[p.id] = !expanded },
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { expandedProducts[p.id] = !expanded }
+                                                    .padding(vertical = 2.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
@@ -375,7 +466,7 @@ fun CartBuilder(
                                                         text = p.name + if (!p.model.isNullOrBlank()) " · ${p.model}" else "",
                                                         style = MaterialTheme.typography.titleSmall,
                                                         fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
@@ -385,7 +476,16 @@ fun CartBuilder(
                                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(start = 8.dp)
+                                                )
+                                            }
+
+                                            AnimatedVisibility(visible = expanded) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     if (availImeis.isNotEmpty()) {
                                                         val allChecked = availImeis.all { it in selectedImeis }
                                                         FilterChip(
@@ -394,6 +494,15 @@ fun CartBuilder(
                                                                 if (allChecked) setImeisForProduct(p, emptyList())
                                                                 else setImeisForProduct(p, availImeis)
                                                             },
+                                                            leadingIcon = if (allChecked) {
+                                                                {
+                                                                    Icon(
+                                                                        Icons.Default.DoneAll,
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                }
+                                                            } else null,
                                                             label = {
                                                                 Text(
                                                                     text = "${str(StrKey.selectAllImeis)} (${availImeis.size})",
@@ -402,55 +511,46 @@ fun CartBuilder(
                                                             }
                                                         )
                                                     }
-                                                    Icon(
-                                                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.padding(start = 4.dp)
-                                                    )
-                                                }
-                                            }
-
-                                            AnimatedVisibility(visible = expanded) {
-                                                if (availImeis.isEmpty()) {
-                                                    Text(
-                                                        text = str(StrKey.noAvailableImeis),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                } else {
-                                                    val q = catalogSearch.trim().lowercase()
-                                                    val shownImeis = if (q.isEmpty() || p.name.lowercase().contains(q) || (p.model?.lowercase()?.contains(q) == true)) {
-                                                        availImeis
+                                                    if (availImeis.isEmpty()) {
+                                                        Text(
+                                                            text = str(StrKey.noAvailableImeis),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
                                                     } else {
-                                                        availImeis.filter { it.lowercase().contains(q) }
-                                                    }
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        shownImeis.forEach { im ->
-                                                            val checked = im in selectedImeis
-                                                            FilterChip(
-                                                                selected = checked,
-                                                                onClick = { toggleImei(p, im) },
-                                                                leadingIcon = if (checked) {
-                                                                    {
-                                                                        Icon(
-                                                                            Icons.Default.Check,
-                                                                            contentDescription = null,
-                                                                            modifier = Modifier.size(15.dp)
+                                                        val q = catalogSearch.trim().lowercase()
+                                                        val shownImeis = if (q.isEmpty() || p.name.lowercase().contains(q) || (p.model?.lowercase()?.contains(q) == true)) {
+                                                            availImeis
+                                                        } else {
+                                                            availImeis.filter { it.lowercase().contains(q) }
+                                                        }
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            shownImeis.forEach { im ->
+                                                                val checked = im in selectedImeis
+                                                                FilterChip(
+                                                                    selected = checked,
+                                                                    onClick = { toggleImei(p, im) },
+                                                                    leadingIcon = if (checked) {
+                                                                        {
+                                                                            Icon(
+                                                                                Icons.Default.Check,
+                                                                                contentDescription = null,
+                                                                                modifier = Modifier.size(15.dp)
+                                                                            )
+                                                                        }
+                                                                    } else null,
+                                                                    label = {
+                                                                        Text(
+                                                                            text = im,
+                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                            fontFamily = FontFamily.Monospace
                                                                         )
                                                                     }
-                                                                } else null,
-                                                                label = {
-                                                                    Text(
-                                                                        text = im,
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                        fontFamily = FontFamily.Monospace
-                                                                    )
-                                                                }
-                                                            )
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -458,7 +558,7 @@ fun CartBuilder(
                                         }
                                     }
                                 } else {
-                                    // BUTTON PHONE ROW (multi-model quantity selection directly in unified list)
+                                    // BUTTON PHONE ROW (clean compact stepper pill)
                                     val selectedQty = cartLine?.qty ?: 0
                                     val isSelected = selectedQty > 0
                                     Surface(
@@ -466,27 +566,27 @@ fun CartBuilder(
                                         color = if (isSelected) {
                                             semantic.successContainer.copy(alpha = 0.45f)
                                         } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                                            MaterialTheme.colorScheme.surfaceContainerLow
                                         },
                                         border = BorderStroke(
                                             1.dp,
-                                            if (isSelected) semantic.success.copy(alpha = 0.55f)
+                                            if (isSelected) semantic.success.copy(alpha = 0.6f)
                                             else MaterialTheme.colorScheme.outlineVariant
                                         )
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = p.name + if (!p.model.isNullOrBlank()) " (${p.model})" else "",
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
@@ -496,51 +596,73 @@ fun CartBuilder(
                                                 )
                                             }
 
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                FilledTonalIconButton(
-                                                    onClick = { setButtonQty(p, selectedQty - 1) },
-                                                    enabled = selectedQty > 0,
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .testTag("catalog_btn_minus_${p.id}")
-                                                ) {
-                                                    Icon(Icons.Default.Remove, contentDescription = "-", modifier = Modifier.size(16.dp))
-                                                }
-                                                OutlinedTextField(
-                                                    value = if (selectedQty == 0) "" else selectedQty.toString(),
-                                                    onValueChange = { txt ->
-                                                        val digits = txt.filter(Char::isDigit)
-                                                        val v = digits.toIntOrNull() ?: 0
-                                                        setButtonQty(p, v)
-                                                    },
-                                                    placeholder = {
-                                                        Text(
-                                                            "0",
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            textAlign = TextAlign.Center
-                                                        )
-                                                    },
-                                                    singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        textAlign = TextAlign.Center
-                                                    ),
-                                                    modifier = Modifier
-                                                        .width(62.dp)
-                                                        .testTag("catalog_btn_qty_${p.id}")
+                                            Surface(
+                                                shape = FirozaFieldShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isSelected) semantic.success else MaterialTheme.colorScheme.outline
                                                 )
-                                                FilledTonalIconButton(
-                                                    onClick = { setButtonQty(p, selectedQty + 1) },
-                                                    enabled = selectedQty < avail,
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .testTag("catalog_btn_plus_${p.id}")
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.height(40.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Add, contentDescription = "+", modifier = Modifier.size(16.dp))
+                                                    IconButton(
+                                                        onClick = { setButtonQty(p, selectedQty - 1) },
+                                                        enabled = selectedQty > 0,
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .testTag("catalog_btn_minus_${p.id}")
+                                                    ) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "-", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.width(40.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        BasicTextField(
+                                                            value = if (selectedQty == 0) "" else selectedQty.toString(),
+                                                            onValueChange = { txt ->
+                                                                val digits = txt.filter(Char::isDigit)
+                                                                setButtonQty(p, digits.toIntOrNull() ?: 0)
+                                                            },
+                                                            singleLine = true,
+                                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                fontWeight = FontWeight.Bold,
+                                                                textAlign = TextAlign.Center
+                                                            ),
+                                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                            decorationBox = { innerTextField ->
+                                                                if (selectedQty == 0) {
+                                                                    Text(
+                                                                        text = "0",
+                                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                                            fontWeight = FontWeight.Medium,
+                                                                            textAlign = TextAlign.Center
+                                                                        ),
+                                                                        modifier = Modifier.fillMaxWidth()
+                                                                    )
+                                                                }
+                                                                innerTextField()
+                                                            },
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .testTag("catalog_btn_qty_${p.id}")
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { setButtonQty(p, selectedQty + 1) },
+                                                        enabled = selectedQty < avail,
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .testTag("catalog_btn_plus_${p.id}")
+                                                    ) {
+                                                        Icon(Icons.Default.Add, contentDescription = "+", modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
                                             }
                                         }
@@ -616,6 +738,8 @@ fun CartBuilder(
                                         },
                                         label = { Text(str(StrKey.price)) },
                                         singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier
                                             .fillMaxWidth()

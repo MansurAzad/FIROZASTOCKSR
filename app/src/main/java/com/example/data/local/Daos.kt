@@ -30,8 +30,17 @@ interface UserDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(user: UserEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(users: List<UserEntity>)
+
     @Update
     suspend fun update(user: UserEntity)
+
+    @Query("DELETE FROM users WHERE id != :keepUserId")
+    suspend fun deleteOtherUsers(keepUserId: String)
+
+    @Query("DELETE FROM users")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -348,12 +357,24 @@ interface AuditAndExportDao {
     @Query("SELECT * FROM business_audit WHERE action = 'access_change' ORDER BY createdAt DESC LIMIT 50")
     fun observeAccessHistory(): Flow<List<BusinessAuditEntity>>
 
+    @Query("SELECT * FROM business_audit ORDER BY createdAt ASC, id ASC")
+    suspend fun getAllAudit(): List<BusinessAuditEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAudit(entry: BusinessAuditEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllAudit(entries: List<BusinessAuditEntity>)
+
+    @Query("DELETE FROM business_audit")
+    suspend fun deleteAllAudit()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExport(export: BusinessExportEntity)
 
     @Query("SELECT * FROM business_exports WHERE id = :id AND actor = :actor LIMIT 1")
     suspend fun getExport(id: String, actor: String): BusinessExportEntity?
+
+    @Query("SELECT * FROM business_exports WHERE id = :id LIMIT 1")
+    suspend fun getExportById(id: String): BusinessExportEntity?
 }

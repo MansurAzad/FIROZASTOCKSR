@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.repository.FirozaRepository
@@ -59,6 +61,11 @@ import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
 import com.example.i18n.StrKey
 import com.example.i18n.str
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.firozaFieldColors
 
 @Composable
 fun AuthScreen(
@@ -100,7 +107,8 @@ fun AuthScreen(
                 ) {
                     OutlinedButton(
                         onClick = { onToggleLang(if (lang == AppLang.BN) AppLang.EN else AppLang.BN) },
-                        modifier = Modifier.testTag("auth_lang_toggle")
+                        shape = FirozaButtonShape,
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("auth_lang_toggle")
                     ) {
                         Icon(Icons.Default.Language, contentDescription = str(StrKey.language), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
@@ -137,7 +145,8 @@ fun AuthScreen(
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = FirozaCardShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -164,6 +173,8 @@ fun AuthScreen(
                                 onValueChange = { email = it; errorMsg = null },
                                 label = { Text(str(StrKey.email)) },
                                 singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Email,
                                     imeAction = ImeAction.Next
@@ -178,6 +189,8 @@ fun AuthScreen(
                                 onValueChange = { password = it; errorMsg = null },
                                 label = { Text(str(StrKey.password)) },
                                 singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
                                 visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                                 trailingIcon = {
                                     IconButton(onClick = { showPass = !showPass }) {
@@ -212,6 +225,7 @@ fun AuthScreen(
                                     onSignIn(email, password) { errorMsg = invalidMsg }
                                 },
                                 enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                                shape = FirozaButtonShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
@@ -220,38 +234,52 @@ fun AuthScreen(
                                 Text(str(StrKey.signIn))
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        email = FirozaRepository.DEMO_OWNER_EMAIL
-                                        password = FirozaRepository.DEMO_OWNER_PASS
-                                        errorMsg = null
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("auth_fill_owner_btn")
-                                ) {
-                                    Text(str(StrKey.quickSignInOwner))
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 270.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            email = FirozaRepository.DEMO_OWNER_EMAIL
+                                            password = FirozaRepository.DEMO_OWNER_PASS
+                                            errorMsg = null
+                                        },
+                                        shape = FirozaButtonShape,
+                                        modifier = mod
+                                            .heightIn(min = 48.dp)
+                                            .testTag("auth_fill_owner_btn")
+                                    ) {
+                                        Text(
+                                            text = str(StrKey.quickSignInOwner),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                second = { mod ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            email = FirozaRepository.DEMO_SALESMAN_EMAIL
+                                            password = FirozaRepository.DEMO_SALESMAN_PASS
+                                            errorMsg = null
+                                        },
+                                        shape = FirozaButtonShape,
+                                        modifier = mod
+                                            .heightIn(min = 48.dp)
+                                            .testTag("auth_fill_salesman_btn")
+                                    ) {
+                                        Text(
+                                            text = str(StrKey.quickSignInSalesman),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        email = FirozaRepository.DEMO_SALESMAN_EMAIL
-                                        password = FirozaRepository.DEMO_SALESMAN_PASS
-                                        errorMsg = null
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("auth_fill_salesman_btn")
-                                ) {
-                                    Text(str(StrKey.quickSignInSalesman))
-                                }
-                            }
+                            )
 
                             TextButton(
                                 onClick = { forgotMode = true },
+                                shape = FirozaButtonShape,
                                 modifier = Modifier.align(Alignment.End)
                             ) {
                                 Text(str(StrKey.forgotPassword))

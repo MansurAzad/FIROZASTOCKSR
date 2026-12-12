@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,15 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +51,9 @@ import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.components.CartBuilder
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaEntityDropdown
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.theme.LocalSemanticColors
 
@@ -96,7 +98,6 @@ fun StockIssueScreen(
             selectedSalesmanId = initialSalesmanId
         }
     }
-    var dropdownOpen by remember { mutableStateOf(false) }
     var cart by remember { mutableStateOf<List<CartLine>>(emptyList()) }
     var lastIssued by remember { mutableStateOf<CompletedIssueBanner?>(null) }
 
@@ -124,6 +125,7 @@ fun StockIssueScreen(
 
             lastIssued?.let { issued ->
                 Card(
+                    shape = FirozaCardShape,
                     colors = CardDefaults.cardColors(containerColor = semantic.successContainer),
                     border = BorderStroke(1.dp, semantic.success)
                 ) {
@@ -142,13 +144,13 @@ fun StockIssueScreen(
                                 )
                             }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onNavigateToSales(issued.salesmanId) }) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { onNavigateToSales(issued.salesmanId) }, shape = FirozaButtonShape, modifier = Modifier.heightIn(min = 44.dp)) {
                                 Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(str(StrKey.newSale))
                             }
-                            OutlinedButton(onClick = { onNavigateToSettlement(issued.salesmanId) }) {
+                            OutlinedButton(onClick = { onNavigateToSettlement(issued.salesmanId) }, shape = FirozaButtonShape, modifier = Modifier.heightIn(min = 44.dp)) {
                                 Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(str(StrKey.settlement))
@@ -161,42 +163,37 @@ fun StockIssueScreen(
             FirozaSectionCard(
                 title = str(StrKey.selectSalesman),
                 headerAction = {
-                    OutlinedButton(onClick = onNavigateToProducts) {
+                    OutlinedButton(onClick = onNavigateToProducts, shape = FirozaButtonShape, modifier = Modifier.heightIn(min = 44.dp)) {
                         Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(str(StrKey.receiveStock))
                     }
                 }
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { dropdownOpen = true },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("issue_salesman_dropdown")
-                    ) {
-                        val label = selectedSalesman?.let {
-                            "${it.fullName}${if (!it.phone.isNullOrBlank()) " (${it.phone})" else ""}"
-                        } ?: str(StrKey.selectSalesman)
-                        Text(label, modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = dropdownOpen, onDismissRequest = { dropdownOpen = false }) {
-                        activeSalesmen.forEach { s ->
-                            DropdownMenuItem(
-                                text = { Text("${s.fullName}${if (!s.phone.isNullOrBlank()) " (${s.phone})" else ""}") },
-                                onClick = {
-                                    selectedSalesmanId = s.id
-                                    dropdownOpen = false
-                                }
-                            )
-                        }
-                    }
-                }
+                FirozaEntityDropdown(
+                    label = str(StrKey.salesman),
+                    selectedText = selectedSalesman?.let {
+                        "${it.fullName}${if (!it.phone.isNullOrBlank()) " (${it.phone})" else ""}"
+                    } ?: "",
+                    items = activeSalesmen,
+                    itemLabel = { it.fullName },
+                    itemSubLabel = { it.phone },
+                    isSelected = { it.id == selectedSalesmanId },
+                    searchable = activeSalesmen.size > 5,
+                    searchFilter = { s, q ->
+                        s.fullName.lowercase().contains(q) || (s.phone?.lowercase()?.contains(q) == true)
+                    },
+                    leadingIcon = Icons.Default.Person,
+                    onSelect = { selectedSalesmanId = it.id },
+                    modifier = Modifier.fillMaxWidth().testTag("issue_salesman_dropdown")
+                )
             }
 
             if (!hasWarehouseStock) {
                 EmptyStateBanner(message = str(StrKey.noData))
                 OutlinedButton(
                     onClick = onNavigateToProducts,
+                    shape = FirozaButtonShape,
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -229,6 +226,7 @@ fun StockIssueScreen(
                         }
                     },
                     enabled = !busy && cart.isNotEmpty(),
+                    shape = FirozaButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)

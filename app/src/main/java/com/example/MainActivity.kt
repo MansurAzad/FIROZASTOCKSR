@@ -73,6 +73,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -119,6 +120,8 @@ import com.example.ui.MainViewModel
 import com.example.ui.UiEvent
 import com.example.ui.components.BusinessInfoDialog
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ProductsScreen
@@ -157,6 +160,7 @@ private data class NavDeepLinkContext(
     val retailerDueOnly: Boolean = false,
     val lowStockOnly: Boolean = false,
     val salesmanId: String? = null,
+    val supplierName: String? = null,
     val autoScan: Boolean = false,
     val nonce: Int = 0
 )
@@ -259,7 +263,8 @@ private fun InactiveAccountScreen(onSignOut: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             EmptyStateBanner(message = str(StrKey.accountDisabled))
-            Button(onClick = onSignOut) {
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onSignOut, shape = FirozaButtonShape) {
                 Text(str(StrKey.signOut))
             }
         }
@@ -301,6 +306,7 @@ private fun FirozaMainShell(
         retailerDueOnly: Boolean = false,
         lowStockOnly: Boolean = false,
         salesmanId: String? = null,
+        supplierName: String? = null,
         autoScan: Boolean = false,
         resetRoot: Boolean = false
     ) {
@@ -310,6 +316,7 @@ private fun FirozaMainShell(
             retailerDueOnly = retailerDueOnly,
             lowStockOnly = lowStockOnly,
             salesmanId = salesmanId,
+            supplierName = supplierName,
             autoScan = autoScan,
             nonce = deepLink.nonce + 1
         )
@@ -431,6 +438,10 @@ private fun FirozaMainShell(
                             trackColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                         )
                     }
+                    HorizontalDivider(
+                        thickness = 0.8.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    )
                 }
             },
             bottomBar = {
@@ -535,6 +546,7 @@ private fun FirozaMainShell(
                                     retailers = retailers,
                                     busy = busy,
                                     initialLowStockOnly = deepLink.lowStockOnly,
+                                    initialSupplierName = deepLink.supplierName,
                                     focusNonce = deepLink.nonce,
                                     onAddProduct = { name, model, price, smart ->
                                         viewModel.addProduct(name, model, price, smart, doneMsg)
@@ -683,6 +695,9 @@ private fun FirozaMainShell(
                                     viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                 },
                                 onNavigateToProducts = { navigateTo(AppRoute.PRODUCTS) },
+                                onNavigateToPurchase = { supName ->
+                                    navigateTo(AppRoute.PRODUCTS, supplierName = supName)
+                                },
                                 onShowToast = { viewModel.showMessage(it) }
                             )
                             AppRoute.USER_ACCESS -> {
@@ -707,11 +722,18 @@ private fun FirozaMainShell(
                                 val imeis by viewModel.allImeis.collectAsStateWithLifecycle()
                                 val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
                                 val lastBackupSummary by viewModel.lastBackupSummary.collectAsStateWithLifecycle()
+                                val lastBackupMeta by viewModel.lastBackupMeta.collectAsStateWithLifecycle()
+                                val safetySnapshotMeta by viewModel.safetySnapshotMeta.collectAsStateWithLifecycle()
 
                                 SettingsScreen(
                                     user = user,
                                     businessInfo = businessInfo,
                                     lastBackupSummary = lastBackupSummary,
+                                    lastBackupMeta = lastBackupMeta,
+                                    safetySnapshotMeta = safetySnapshotMeta,
+                                    productCount = productRows.size,
+                                    retailerCount = retailers.size,
+                                    userCount = users.size,
                                     sales = sales,
                                     movements = movements,
                                     retailerPayments = retailerPayments,
@@ -725,11 +747,16 @@ private fun FirozaMainShell(
                                     onSaveBusinessInfo = { viewModel.saveBusinessInfo(it) },
                                     onUpdatePassword = { viewModel.updatePassword(it, pwdUpdatedMsg) },
                                     onCreateBackupSnapshot = { onReady -> viewModel.createBackupSnapshot(onReady) },
-                                    onRestoreBackup = { phrase, json, onDone ->
-                                        viewModel.restoreBackup(phrase, json, doneMsg, onDone)
+                                    onExportSafetySnapshot = { onReady -> viewModel.exportSafetySnapshot(onReady) },
+                                    onInspectBackupJson = { json -> viewModel.inspectBackupJson(json) },
+                                    onRestoreBackup = { phrase, json, options, onDone ->
+                                        viewModel.restoreBackup(phrase, json, options, doneMsg, onDone)
                                     },
-                                    onResetAll = { phrase, onDone ->
-                                        viewModel.resetAllData(phrase, doneMsg, onDone)
+                                    onResetAll = { phrase, mode, onDone ->
+                                        viewModel.resetAllData(phrase, mode, doneMsg, onDone)
+                                    },
+                                    onRollbackSafety = { onDone ->
+                                        viewModel.rollbackToSafetySnapshot(doneMsg, onDone)
                                     },
                                     onManageRecord = { table, id, act, vals, reason ->
                                         viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
@@ -747,7 +774,7 @@ private fun FirozaMainShell(
     if (showMoreSheet) {
         ModalBottomSheet(
             onDismissRequest = { showMoreSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
@@ -815,13 +842,13 @@ private fun FirozaMainShell(
                                     navigateTo(route, resetRoot = route == AppRoute.DASHBOARD)
                                     showMoreSheet = false
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = FirozaCardShape,
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                else MaterialTheme.colorScheme.surfaceContainerLowest,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -881,11 +908,13 @@ private fun FirozaMainShell(
     if (showSignOutDialog) {
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(str(StrKey.signOutPendingTitle)) },
             text = { Text(str(StrKey.signOutPendingBody)) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = FirozaButtonShape,
                     onClick = {
                         showSignOutDialog = false
                         viewModel.signOut()
@@ -894,7 +923,7 @@ private fun FirozaMainShell(
                 ) { Text(str(StrKey.signOutAnyway)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) { Text(str(StrKey.cancel)) }
+                TextButton(onClick = { showSignOutDialog = false }, shape = FirozaButtonShape) { Text(str(StrKey.cancel)) }
             }
         )
     }
@@ -929,10 +958,10 @@ private fun FirozaBottomNavBar(
                 .widthIn(max = 560.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            tonalElevation = 2.dp,
             shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
         ) {
             Row(
                 modifier = Modifier

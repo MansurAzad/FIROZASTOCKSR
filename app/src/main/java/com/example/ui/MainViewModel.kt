@@ -16,6 +16,7 @@ import com.example.data.local.SupplierPaymentEntity
 import com.example.data.local.UserEntity
 import com.example.data.repository.FirozaRepository
 import com.example.domain.ActionPermissions
+import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
@@ -23,11 +24,15 @@ import com.example.domain.CurrentUser
 import com.example.domain.DashboardInsights
 import com.example.domain.DealerRiskRow
 import com.example.domain.ImeiCheckResult
+import com.example.domain.LastBackupMeta
 import com.example.domain.ProductStockRow
 import com.example.domain.ReceiptItemLine
 import com.example.domain.RecordUpdateValues
+import com.example.domain.ResetMode
+import com.example.domain.RestoreOptions
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerLedgerEntry
+import com.example.domain.SafetySnapshotMeta
 import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanSummaryData
 import com.example.domain.SupplierBalanceRow
@@ -65,6 +70,14 @@ class MainViewModel(
 
     private val _lastBackupSummary = MutableStateFlow<BackupSummary?>(null)
     val lastBackupSummary: StateFlow<BackupSummary?> = _lastBackupSummary.asStateFlow()
+
+    val lastBackupMeta: StateFlow<LastBackupMeta?> = repo.lastBackupMetaFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), null
+    )
+
+    val safetySnapshotMeta: StateFlow<SafetySnapshotMeta?> = repo.safetySnapshotMetaFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), null
+    )
 
     val lang: StateFlow<AppLang> = repo.langFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), AppLang.BN
@@ -447,6 +460,8 @@ class MainViewModel(
         }
     }
 
+    fun inspectBackupJson(jsonText: String): BackupPreviewInfo = repo.inspectBackupJson(jsonText)
+
     fun createBackupSnapshot(onReady: (BackupSummary) -> Unit) {
         val actorId = currentUser.value?.id ?: return
         viewModelScope.launch {
@@ -463,19 +478,52 @@ class MainViewModel(
         }
     }
 
-    fun restoreBackup(confirmation: String, backupJson: String, successMsg: String, onDone: () -> Unit = {}) {
+    fun exportSafetySnapshot(onReady: (BackupSummary) -> Unit) {
         val actorId = currentUser.value?.id ?: return
-        val safetyId = _lastBackupSummary.value?.backupId ?: ""
-        runAction(successMsg, onDone) {
-            repo.restoreBusinessData(actorId, confirmation, backupJson, safetyId)
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val summary = repo.exportSafetySnapshotJson(actorId)
+                onReady(summary)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Safety export failed", true))
+            } finally {
+                _busy.value = false
+            }
         }
     }
 
-    fun resetAllData(confirmation: String, successMsg: String, onDone: () -> Unit = {}) {
+    fun restoreBackup(
+        confirmation: String,
+        backupJson: String,
+        options: RestoreOptions = RestoreOptions(),
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
         val actorId = currentUser.value?.id ?: return
         val safetyId = _lastBackupSummary.value?.backupId ?: ""
         runAction(successMsg, onDone) {
-            repo.resetBusinessData(actorId, confirmation, safetyId)
+            repo.restoreBusinessData(actorId, confirmation, backupJson, safetyId, options)
+        }
+    }
+
+    fun resetAllData(
+        confirmation: String,
+        mode: ResetMode = ResetMode.BUSINESS_ONLY,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        val safetyId = _lastBackupSummary.value?.backupId ?: ""
+        runAction(successMsg, onDone) {
+            repo.resetBusinessData(actorId, confirmation, safetyId, mode)
+        }
+    }
+
+    fun rollbackToSafetySnapshot(successMsg: String, onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.rollbackToLastSafetySnapshot(actorId)
         }
     }
 

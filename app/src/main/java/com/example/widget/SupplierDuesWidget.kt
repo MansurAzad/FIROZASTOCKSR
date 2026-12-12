@@ -233,7 +233,7 @@ private fun SupplierDuesContent(
                 )
                 Spacer(GlanceModifier.width(8.dp))
                 WidgetStatTile(
-                    label = I18nDict.get(StrKey.totalPurchases, s.lang),
+                    label = I18nDict.get(StrKey.purchases, s.lang),
                     value = Formatters.money(item.purchaseTotal),
                     modifier = GlanceModifier.defaultWeight(),
                     onClick = actionStartActivity(

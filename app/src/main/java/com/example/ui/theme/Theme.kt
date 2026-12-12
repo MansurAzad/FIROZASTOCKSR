@@ -57,8 +57,13 @@ private val LightColorScheme = lightColorScheme(
     onSurface = DeepSlateInk,
     surfaceVariant = MutedSurface,
     onSurfaceVariant = MutedInk,
+    surfaceContainerLowest = SurfaceContainerLowestLight,
+    surfaceContainerLow = SurfaceContainerLowLight,
+    surfaceContainer = SurfaceContainerLight,
+    surfaceContainerHigh = SurfaceContainerHighLight,
+    surfaceContainerHighest = SurfaceContainerHighestLight,
     outline = WarmBorder,
-    outlineVariant = WarmBorder,
+    outlineVariant = WarmBorderSubtle,
     error = DestructiveRed,
     onError = OnDestructive,
     errorContainer = DestructiveContainer,
@@ -82,8 +87,13 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = DarkInk,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkMutedInk,
+    surfaceContainerLowest = DarkSurfaceContainerLowest,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainer = DarkSurfaceContainer,
+    surfaceContainerHigh = DarkSurfaceContainerHigh,
+    surfaceContainerHighest = DarkSurfaceContainerHighest,
     outline = DarkBorder,
-    outlineVariant = DarkBorder,
+    outlineVariant = DarkBorderSubtle,
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF4C1D1B),
@@ -91,10 +101,11 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 val FirozaShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp)
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 @Composable

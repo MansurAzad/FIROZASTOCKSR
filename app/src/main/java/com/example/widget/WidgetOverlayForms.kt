@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,24 +23,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -59,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.StockMovementEntity
@@ -76,63 +76,49 @@ import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
 import com.example.i18n.StrKey
 import com.example.i18n.str
+import com.example.ui.components.BrandFilterDropdown
 import com.example.ui.components.CartBuilder
+import com.example.ui.components.CatalogPresets
+import com.example.ui.components.ColorFilterDropdown
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaComboDropdown
+import com.example.ui.components.FirozaEntityDropdown
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaResponsivePair
 import com.example.ui.components.ImeiScannerPanel
 import com.example.ui.components.StatusPill
+import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun moneyInput(d: Double): String = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
+
 @Composable
 fun <T> OverlayPickerDropdown(
     label: String,
     selectedText: String,
     items: List<T>,
-    itemLabel: (T) -> String,
+    itemLabel: @Composable (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
+    val renderedLabels = items.map { itemLabel(it) }
+    FirozaEntityDropdown(
+        label = label,
+        selectedText = selectedText,
+        items = items,
+        itemLabel = itemLabel,
+        searchable = items.size > 6,
+        searchFilter = { item, q ->
+            val idx = items.indexOf(item)
+            val txt = if (idx in renderedLabels.indices) renderedLabels[idx] else item.toString()
+            txt.lowercase().contains(q)
+        },
+        onSelect = onSelect,
         modifier = modifier
-    ) {
-        OutlinedTextField(
-            value = selectedText,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            if (items.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text(str(StrKey.noData)) },
-                    onClick = { expanded = false },
-                    enabled = false
-                )
-            } else {
-                items.forEach { item ->
-                    DropdownMenuItem(
-                        text = { Text(itemLabel(item)) },
-                        onClick = {
-                            onSelect(item)
-                            expanded = false
-                        }
-                    )
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -248,13 +234,14 @@ fun QuickSaleOverlayForm(
         if (selectedRetailer?.blocked == true) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(10.dp),
+                shape = FirozaCardShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = if (bn) "ডিলার ব্লকড — আগে টাকা আদায় করুন" else "Dealer blocked — collect payment",
@@ -262,8 +249,12 @@ fun QuickSaleOverlayForm(
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedButton(onClick = { onSwitchToCollect(selectedRetailer.id) }) {
-                        Text(str(StrKey.collectPayment))
+                    OutlinedButton(
+                        onClick = { onSwitchToCollect(selectedRetailer.id) },
+                        shape = FirozaButtonShape,
+                        modifier = Modifier.heightIn(min = 40.dp)
+                    ) {
+                        Text(str(StrKey.collectPayment), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -284,14 +275,20 @@ fun QuickSaleOverlayForm(
 
         if (cart.isNotEmpty()) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                shape = FirozaCardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(str(StrKey.total), fontWeight = FontWeight.SemiBold)
                         Text(Formatters.money(saleTotal), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         AssistChip(
                             onClick = { paidInput = saleTotal.toLong().toString() },
                             label = { Text(str(StrKey.quickPayAllChip)) }
@@ -306,6 +303,8 @@ fun QuickSaleOverlayForm(
                         onValueChange = { paidInput = it; onError(null) },
                         label = { Text(str(StrKey.paid)) },
                         singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -313,6 +312,7 @@ fun QuickSaleOverlayForm(
                     Text(
                         text = "${str(StrKey.due)}: ${Formatters.money((saleTotal - paidVal).coerceAtLeast(0.0))}",
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (saleTotal - paidVal > 0.01) semantic.warning else semantic.success
                     )
                 }
@@ -347,7 +347,8 @@ fun QuickSaleOverlayForm(
                 }
             },
             enabled = !busy && selectedRetailerId.isNotBlank() && cart.isNotEmpty() && selectedRetailer?.blocked != true,
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.confirm))
         }
@@ -416,20 +417,31 @@ fun CollectPaymentOverlayForm(
             }
         }
 
-        OutlinedTextField(
-            value = amount,
-            onValueChange = { amount = it; onError(null) },
-            label = { Text(str(StrKey.amount)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = note,
-            onValueChange = { note = it },
-            label = { Text(str(StrKey.note)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        FirozaResponsivePair(
+            spacing = 8.dp,
+            first = { mod ->
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it; onError(null) },
+                    label = { Text(str(StrKey.amount)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = mod
+                )
+            },
+            second = { mod ->
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(str(StrKey.note)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    modifier = mod
+                )
+            }
         )
 
         Button(
@@ -453,7 +465,8 @@ fun CollectPaymentOverlayForm(
                 }
             },
             enabled = !busy && selectedId.isNotBlank() && (selected?.due ?: 0.0) > 0.01,
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.collectPayment))
         }
@@ -485,7 +498,7 @@ fun DepositOverlayForm(
     }
     val cashInHand = salesmanCashMap[selectedId] ?: 0.0
     var amount by remember(selectedId) {
-        mutableStateOf(cashInHand.takeIf { it > 0.01 }?.let { Formatters.moneyInput(it) } ?: "")
+        mutableStateOf(cashInHand.takeIf { it > 0.01 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
     }
     var note by remember { mutableStateOf("") }
 
@@ -511,26 +524,37 @@ fun DepositOverlayForm(
             )
             if (cashInHand > 0.01) {
                 AssistChip(
-                    onClick = { amount = Formatters.moneyInput(cashInHand) },
+                    onClick = { amount = if (cashInHand % 1.0 == 0.0) cashInHand.toLong().toString() else cashInHand.toString() },
                     label = { Text(str(StrKey.cashAvailableChip)) }
                 )
             }
         }
 
-        OutlinedTextField(
-            value = amount,
-            onValueChange = { amount = it; onError(null) },
-            label = { Text(str(StrKey.amount)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = note,
-            onValueChange = { note = it },
-            label = { Text(str(StrKey.note)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        FirozaResponsivePair(
+            spacing = 8.dp,
+            first = { mod ->
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it; onError(null) },
+                    label = { Text(str(StrKey.amount)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = mod
+                )
+            },
+            second = { mod ->
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(str(StrKey.note)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    modifier = mod
+                )
+            }
         )
 
         Button(
@@ -554,7 +578,8 @@ fun DepositOverlayForm(
                 }
             },
             enabled = !busy && selectedId.isNotBlank() && user.isAdmin,
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.deposit))
         }
@@ -649,7 +674,8 @@ fun StockIssueOverlayForm(
                 }
             },
             enabled = !busy && user.isAdmin && selectedSalesmanId.isNotBlank() && cart.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.stockIssue))
         }
@@ -708,13 +734,20 @@ fun ReturnDamageOverlayForm(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            shape = FirozaCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(str(StrKey.markDamaged), fontWeight = FontWeight.Medium)
-            Switch(checked = damaged, onCheckedChange = { damaged = it })
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(str(StrKey.markDamaged), fontWeight = FontWeight.Medium)
+                Switch(checked = damaged, onCheckedChange = { damaged = it })
+            }
         }
 
         CartBuilder(
@@ -751,7 +784,8 @@ fun ReturnDamageOverlayForm(
             enabled = !busy && selectedSalesmanId.isNotBlank() && cart.isNotEmpty(),
             colors = if (damaged) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             else ButtonDefaults.buttonColors(),
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(if (damaged) str(StrKey.markDamaged) else str(StrKey.returnGoods))
         }
@@ -774,15 +808,33 @@ fun ReceiveStockOverlayForm(
     val lang = LocalAppLang.current
     val bn = lang == AppLang.BN
     val scope = rememberCoroutineScope()
+
+    var brandFilter by remember { mutableStateOf<String?>(null) }
+    var colorFilter by remember { mutableStateOf<String?>(null) }
+    val brandOptions = remember(products) { CatalogPresets.extractAllBrands(products) }
+    val colorOptions = remember(products) { CatalogPresets.extractColorsFromProducts(products) }
+
+    val matchingProducts = remember(products, brandFilter, colorFilter) {
+        products.filter {
+            CatalogPresets.productMatchesBrand(it, brandFilter) &&
+                CatalogPresets.productMatchesColor(it, colorFilter)
+        }.ifEmpty { products }
+    }
+
     var selectedProductId by remember(initialProductId, products) {
         mutableStateOf(initialProductId ?: products.firstOrNull()?.id ?: "")
     }
-    val product = remember(products, selectedProductId) { products.find { it.id == selectedProductId } }
-    val recentSuppliers = remember(receipts) {
-        receipts.map { it.supplier.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(5)
+    val product = remember(matchingProducts, products, selectedProductId) {
+        matchingProducts.find { it.id == selectedProductId }
+            ?: products.find { it.id == selectedProductId }
+            ?: matchingProducts.firstOrNull()
     }
+    val recentSuppliers = remember(receipts) {
+        receipts.map { it.supplier.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    }
+    val supplierOptions = remember(recentSuppliers) { CatalogPresets.mergeSuppliers(recentSuppliers) }
 
-    var supplier by remember { mutableStateOf("") }
+    var supplier by remember { mutableStateOf(recentSuppliers.firstOrNull() ?: "") }
     var purchaseRef by remember { mutableStateOf("PO-${Formatters.todayIsoDhaka().replace("-", "")}") }
     var unitCost by remember(selectedProductId) {
         mutableStateOf(product?.costPrice?.let { Formatters.moneyInput(it) } ?: "")
@@ -792,15 +844,66 @@ fun ReceiveStockOverlayForm(
     var note by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OverlayPickerDropdown(
+        FirozaResponsivePair(
+            spacing = 8.dp,
+            first = { mod ->
+                BrandFilterDropdown(
+                    selectedBrand = brandFilter,
+                    brands = brandOptions,
+                    onSelectBrand = { nextBrand ->
+                        brandFilter = nextBrand
+                        val first = products.firstOrNull { CatalogPresets.productMatchesBrand(it, nextBrand) }
+                        if (first != null) {
+                            selectedProductId = first.id
+                            scannedImeis = emptyList()
+                        }
+                    },
+                    modifier = mod
+                )
+            },
+            second = { mod ->
+                ColorFilterDropdown(
+                    selectedColor = colorFilter,
+                    colors = colorOptions,
+                    onSelectColor = { nextColor ->
+                        colorFilter = nextColor
+                        val first = products.firstOrNull {
+                            CatalogPresets.productMatchesBrand(it, brandFilter) &&
+                                CatalogPresets.productMatchesColor(it, nextColor)
+                        }
+                        if (first != null) {
+                            selectedProductId = first.id
+                            scannedImeis = emptyList()
+                        }
+                    },
+                    modifier = mod
+                )
+            }
+        )
+
+        FirozaEntityDropdown(
             label = str(StrKey.products),
             selectedText = product?.let { "${it.name}${it.model?.let { m -> " ($m)" } ?: ""}" } ?: "",
-            items = products,
-            itemLabel = { "${it.name}${it.model?.let { m -> " ($m)" } ?: ""} · ${it.stockQty}" },
+            items = matchingProducts,
+            itemLabel = { "${it.name}${it.model?.let { m -> " ($m)" } ?: ""}" },
+            itemSubLabel = { "${str(StrKey.stock)}: ${it.stockQty} · ${Formatters.money(it.sellingPrice)}" },
+            isSelected = { it.id == selectedProductId },
+            searchable = matchingProducts.size > 6,
+            searchFilter = { p, q -> p.name.lowercase().contains(q) || (p.model?.lowercase()?.contains(q) == true) },
+            leadingIcon = Icons.Default.PhoneAndroid,
             onSelect = {
                 selectedProductId = it.id
                 scannedImeis = emptyList()
             }
+        )
+
+        FirozaComboDropdown(
+            value = supplier,
+            onValueChange = { supplier = it; onError(null) },
+            label = str(StrKey.supplier),
+            options = supplierOptions,
+            leadingIcon = Icons.Default.Store,
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (recentSuppliers.isNotEmpty()) {
@@ -808,36 +911,37 @@ fun ReceiveStockOverlayForm(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                recentSuppliers.forEach { sup ->
+                recentSuppliers.take(5).forEach { sup ->
                     AssistChip(onClick = { supplier = sup }, label = { Text(sup) })
                 }
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = supplier,
-                onValueChange = { supplier = it; onError(null) },
-                label = { Text(str(StrKey.supplier)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = unitCost,
-                onValueChange = { unitCost = it; onError(null) },
-                label = { Text(str(StrKey.unitCost)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        OutlinedTextField(
-            value = purchaseRef,
-            onValueChange = { purchaseRef = it; onError(null) },
-            label = { Text(str(StrKey.purchaseReference)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        FirozaResponsivePair(
+            spacing = 8.dp,
+            first = { mod ->
+                OutlinedTextField(
+                    value = unitCost,
+                    onValueChange = { unitCost = it; onError(null) },
+                    label = { Text(str(StrKey.unitCost)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = mod
+                )
+            },
+            second = { mod ->
+                OutlinedTextField(
+                    value = purchaseRef,
+                    onValueChange = { purchaseRef = it; onError(null) },
+                    label = { Text(str(StrKey.purchaseReference)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    modifier = mod
+                )
+            }
         )
 
         if (product?.isSmartphone == true) {
@@ -870,6 +974,8 @@ fun ReceiveStockOverlayForm(
                 onValueChange = { buttonQty = it; onError(null) },
                 label = { Text(str(StrKey.quantity)) },
                 singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -891,6 +997,8 @@ fun ReceiveStockOverlayForm(
             onValueChange = { note = it },
             label = { Text(str(StrKey.note)) },
             singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -928,7 +1036,8 @@ fun ReceiveStockOverlayForm(
                 }
             },
             enabled = !busy && user.isAdmin && product != null && effectiveQty > 0,
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.receiveStock))
         }
@@ -960,7 +1069,7 @@ fun PaySupplierOverlayForm(
     }
     val selected = remember(sorted, selectedName) { sorted.find { it.supplier.equals(selectedName, true) } }
     var amount by remember(selectedName) {
-        mutableStateOf(selected?.due?.takeIf { it > 0.01 }?.let { Formatters.moneyInput(it) } ?: "")
+        mutableStateOf(selected?.due?.takeIf { it > 0.01 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
     }
     var note by remember { mutableStateOf("") }
 
@@ -987,27 +1096,38 @@ fun PaySupplierOverlayForm(
                 )
                 if (selected.due > 0.01) {
                     AssistChip(
-                        onClick = { amount = Formatters.moneyInput(selected.due) },
+                        onClick = { amount = if (selected.due % 1.0 == 0.0) selected.due.toLong().toString() else selected.due.toString() },
                         label = { Text(str(StrKey.fullDueChip)) }
                     )
                 }
             }
         }
 
-        OutlinedTextField(
-            value = amount,
-            onValueChange = { amount = it; onError(null) },
-            label = { Text(str(StrKey.amount)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = note,
-            onValueChange = { note = it },
-            label = { Text(str(StrKey.note)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        FirozaResponsivePair(
+            spacing = 8.dp,
+            first = { mod ->
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it; onError(null) },
+                    label = { Text(str(StrKey.amount)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = mod
+                )
+            },
+            second = { mod ->
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(str(StrKey.note)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    modifier = mod
+                )
+            }
         )
 
         Button(
@@ -1031,7 +1151,8 @@ fun PaySupplierOverlayForm(
                 }
             },
             enabled = !busy && user.isAdmin && selectedName.isNotBlank() && (selected?.due ?: 0.0) > 0.01,
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.paySupplier))
         }
@@ -1086,12 +1207,14 @@ fun ImeiLookupOverlayForm(
             }
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it; searched = false },
-                label = { Text(str(StrKey.imei)) },
+                label = { Text(if (bn) "IMEI লিখুন" else "Enter IMEI") },
                 singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f)
             )
@@ -1102,7 +1225,9 @@ fun ImeiLookupOverlayForm(
                         searched = true
                     }
                 },
-                enabled = query.isNotBlank()
+                enabled = query.isNotBlank(),
+                shape = FirozaButtonShape,
+                modifier = Modifier.padding(top = 6.dp).height(52.dp)
             ) {
                 Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1113,7 +1238,8 @@ fun ImeiLookupOverlayForm(
         if (searched && detail == null) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = FirozaCardShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -1132,13 +1258,14 @@ fun ImeiLookupOverlayForm(
                 else -> Triple(str(StrKey.damagedStatus), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
             }
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                shape = FirozaCardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -1171,17 +1298,19 @@ fun ImeiLookupOverlayForm(
                         if (d.status == "in_stock" && user.isAdmin) {
                             Button(
                                 onClick = { onTriggerIssue(d.imei) },
-                                modifier = Modifier.weight(1f)
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             ) {
-                                Text(str(StrKey.stockIssue))
+                                Text(str(StrKey.stockIssue), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (d.status == "with_salesman" && (user.isAdmin || user.permissions.sales)) {
                             Button(
                                 onClick = { onTriggerSell(d.imei, d.salesmanId) },
-                                modifier = Modifier.weight(1f)
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             ) {
-                                Text(str(StrKey.newSale))
+                                Text(str(StrKey.newSale), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -1232,14 +1361,29 @@ fun DealerBlockOverlayForm(
         row?.let { r ->
             val isBlocked = r.facts.blocked
             Card(
+                shape = FirozaCardShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isBlocked) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    containerColor = if (isBlocked) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
+                    else MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                border = BorderStroke(
+                    1.dp,
+                    if (isBlocked) MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(r.facts.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            r.facts.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
                         r.score?.let { sc ->
                             val bg = when {
                                 sc >= 70 -> MaterialTheme.colorScheme.errorContainer
@@ -1273,18 +1417,21 @@ fun DealerBlockOverlayForm(
                         onClick = {
                             val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${r.facts.phone}"))
                             context.startActivity(dial)
-                        }
+                        },
+                        shape = FirozaButtonShape,
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
                         Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (bn) "কল" else "Call")
+                        Text(if (bn) "কল" else "Call", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 OutlinedButton(
                     onClick = { onSwitchToCollect(r.facts.id) },
-                    modifier = Modifier.weight(1f)
+                    shape = FirozaButtonShape,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                 ) {
-                    Text(str(StrKey.collectPayment))
+                    Text(str(StrKey.collectPayment), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -1308,9 +1455,10 @@ fun DealerBlockOverlayForm(
                         }
                     },
                     enabled = !busy,
+                    shape = FirozaButtonShape,
                     colors = if (!isBlocked) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                     else ButtonDefaults.buttonColors(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(if (isBlocked) Icons.Default.CheckCircle else Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))

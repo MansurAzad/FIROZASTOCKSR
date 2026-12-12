@@ -4,9 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,21 +24,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,6 +76,11 @@ import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.components.DateInputField
 import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.FirozaEntityDropdown
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaResponsivePair
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.PermissionDisabledBanner
 import com.example.ui.components.RecordActionDialog
@@ -85,6 +88,7 @@ import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
 import com.example.ui.components.StatCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
@@ -120,7 +124,6 @@ fun RetailersScreen(
     var search by remember { mutableStateOf("") }
     var dueOnly by remember { mutableStateOf(initialDueOnly) }
     var filterSalesmanId by remember { mutableStateOf<String?>(null) }
-    var filterDropdownOpen by remember { mutableStateOf(false) }
 
     // Add Retailer form
     var newName by remember { mutableStateOf("") }
@@ -129,7 +132,6 @@ fun RetailersScreen(
     var newSalesmanId by remember(salesmen, user) {
         mutableStateOf(if (user.isAdmin) (salesmen.firstOrNull()?.id ?: user.id) else user.id)
     }
-    var newSalesmanDrop by remember { mutableStateOf(false) }
 
     var expandedId by remember { mutableStateOf<String?>(initialRetailerId) }
 
@@ -203,47 +205,56 @@ fun RetailersScreen(
                                 onValueChange = { newName = it },
                                 label = { Text(str(StrKey.labelName)) },
                                 singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
                                 modifier = Modifier.fillMaxWidth().testTag("retailer_name_input")
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedTextField(
-                                    value = newPhone,
-                                    onValueChange = { newPhone = it },
-                                    label = { Text(str(StrKey.phone)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    modifier = Modifier.weight(1f).testTag("retailer_phone_input")
-                                )
-                                OutlinedTextField(
-                                    value = newAddress,
-                                    onValueChange = { newAddress = it },
-                                    label = { Text(str(StrKey.address)) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f).testTag("retailer_address_input")
-                                )
-                            }
-                            if (user.isAdmin && salesmen.isNotEmpty()) {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    OutlinedButton(
-                                        onClick = { newSalesmanDrop = true },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                                    ) {
-                                        val smName = salesmen.find { it.id == newSalesmanId }?.fullName ?: str(StrKey.selectSalesman)
-                                        Text("${str(StrKey.salesmen)}: $smName", modifier = Modifier.weight(1f))
-                                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                                    }
-                                    DropdownMenu(expanded = newSalesmanDrop, onDismissRequest = { newSalesmanDrop = false }) {
-                                        salesmen.forEach { s ->
-                                            DropdownMenuItem(
-                                                text = { Text(s.fullName) },
-                                                onClick = {
-                                                    newSalesmanId = s.id
-                                                    newSalesmanDrop = false
-                                                }
-                                            )
-                                        }
-                                    }
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 280.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    OutlinedTextField(
+                                        value = newPhone,
+                                        onValueChange = { newPhone = it },
+                                        label = { Text(str(StrKey.phone)) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        modifier = mod.testTag("retailer_phone_input")
+                                    )
+                                },
+                                second = { mod ->
+                                    OutlinedTextField(
+                                        value = newAddress,
+                                        onValueChange = { newAddress = it },
+                                        label = { Text(str(StrKey.address)) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        modifier = mod.testTag("retailer_address_input")
+                                    )
                                 }
+                            )
+                            if (user.isAdmin && salesmen.isNotEmpty()) {
+                                val selectedSm = salesmen.find { it.id == newSalesmanId }
+                                FirozaEntityDropdown(
+                                    label = str(StrKey.salesman),
+                                    selectedText = selectedSm?.let {
+                                        "${it.fullName}${it.phone?.let { p -> " ($p)" } ?: ""}"
+                                    } ?: "",
+                                    items = salesmen,
+                                    itemLabel = { it.fullName },
+                                    itemSubLabel = { it.phone },
+                                    isSelected = { it.id == newSalesmanId },
+                                    searchable = salesmen.size > 5,
+                                    searchFilter = { s, q ->
+                                        s.fullName.lowercase().contains(q) || (s.phone?.lowercase()?.contains(q) == true)
+                                    },
+                                    leadingIcon = Icons.Default.Person,
+                                    onSelect = { newSalesmanId = it.id },
+                                    modifier = Modifier.fillMaxWidth().testTag("retailer_add_salesman_dropdown")
+                                )
                             }
                             Button(
                                 onClick = {
@@ -253,6 +264,7 @@ fun RetailersScreen(
                                     newAddress = ""
                                 },
                                 enabled = !busy && newName.isNotBlank(),
+                                shape = FirozaButtonShape,
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_retailer_btn")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null)
@@ -263,6 +275,112 @@ fun RetailersScreen(
                     }
                 } else {
                     PermissionDisabledBanner(modifier = Modifier.testTag("retailer_manage_disabled_banner"))
+                }
+            }
+        }
+
+        if (retailers.any { it.due > 0.01 } && (user.isAdmin || user.permissions.collectPayment)) {
+            item(key = "quick_collect_card") {
+                val dueRetailers = remember(retailers) {
+                    retailers.filter { it.due > 0.01 }.sortedByDescending { it.due }
+                }
+                var quickRetId by remember(dueRetailers) {
+                    mutableStateOf(
+                        initialRetailerId?.takeIf { id -> dueRetailers.any { it.id == id } }
+                            ?: dueRetailers.firstOrNull()?.id
+                            ?: ""
+                    )
+                }
+                val quickRet = dueRetailers.find { it.id == quickRetId } ?: dueRetailers.firstOrNull()
+                var quickAmt by remember(quickRet?.id) { mutableStateOf("") }
+                var quickNote by remember(quickRet?.id) { mutableStateOf("") }
+
+                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    FirozaSectionCard(
+                        title = str(StrKey.quickCollectTitle),
+                        headerAction = quickRet?.let { qr ->
+                            {
+                                AssistChip(
+                                    onClick = { quickAmt = Formatters.moneyInput(qr.due) },
+                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(qr.due)})") }
+                                )
+                            }
+                        }
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FirozaEntityDropdown(
+                                label = str(StrKey.customer),
+                                selectedText = quickRet?.let {
+                                    "${it.name} · ${str(StrKey.due)}: ${Formatters.money(it.due)}"
+                                } ?: "",
+                                items = dueRetailers,
+                                itemLabel = { it.name },
+                                itemSubLabel = { r ->
+                                    listOfNotNull(
+                                        r.phone,
+                                        userById[r.salesmanId]?.fullName,
+                                        "${str(StrKey.due)}: ${Formatters.money(r.due)}"
+                                    ).joinToString(" · ")
+                                },
+                                isSelected = { it.id == quickRet?.id },
+                                searchable = true,
+                                searchFilter = { r, q ->
+                                    r.name.lowercase().contains(q) || (r.phone?.lowercase()?.contains(q) == true)
+                                },
+                                leadingIcon = Icons.Default.Storefront,
+                                onSelect = { quickRetId = it.id },
+                                modifier = Modifier.fillMaxWidth().testTag("retailer_quick_collect_dropdown")
+                            )
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 280.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    OutlinedTextField(
+                                        value = quickAmt,
+                                        onValueChange = { quickAmt = it },
+                                        label = { Text(str(StrKey.amount)) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = mod
+                                    )
+                                },
+                                second = { mod ->
+                                    OutlinedTextField(
+                                        value = quickNote,
+                                        onValueChange = { quickNote = it },
+                                        label = { Text(str(StrKey.note)) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        modifier = mod
+                                    )
+                                }
+                            )
+                            Button(
+                                onClick = {
+                                    val target = quickRet ?: return@Button
+                                    val amt = quickAmt.toDoubleOrNull() ?: 0.0
+                                    if (amt <= 0) {
+                                        onShowToast("Positive amount required")
+                                        return@Button
+                                    }
+                                    onCollectPayment(target.id, amt, quickNote.ifBlank { null }) {
+                                        quickAmt = ""
+                                        quickNote = ""
+                                    }
+                                },
+                                enabled = !busy && quickRet != null && quickAmt.isNotBlank(),
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(str(StrKey.collectPayment))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -283,11 +401,15 @@ fun RetailersScreen(
                         placeholder = { Text(str(StrKey.searchNamePhone)) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
                         modifier = Modifier.weight(1f).testTag("retailer_search_input")
                     )
                     OutlinedButton(
                         onClick = { exportCsvLauncher.launch("firoza_retailers.csv") },
-                        modifier = Modifier.height(52.dp).testTag("retailer_export_csv_btn")
+                        shape = FirozaButtonShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(56.dp).testTag("retailer_export_csv_btn")
                     ) {
                         Icon(Icons.Default.Download, contentDescription = str(StrKey.export))
                     }
@@ -304,25 +426,19 @@ fun RetailersScreen(
                         label = { Text(str(StrKey.dueOnly)) }
                     )
                     if (user.isAdmin && salesmen.isNotEmpty()) {
-                        Box {
-                            OutlinedButton(onClick = { filterDropdownOpen = true }) {
-                                val label = filterSalesmanId?.let { userById[it]?.fullName } ?: str(StrKey.allSalesmen)
-                                Text(label)
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                            }
-                            DropdownMenu(expanded = filterDropdownOpen, onDismissRequest = { filterDropdownOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(str(StrKey.allSalesmen)) },
-                                    onClick = { filterSalesmanId = null; filterDropdownOpen = false }
-                                )
-                                salesmen.forEach { s ->
-                                    DropdownMenuItem(
-                                        text = { Text(s.fullName) },
-                                        onClick = { filterSalesmanId = s.id; filterDropdownOpen = false }
-                                    )
-                                }
-                            }
-                        }
+                        val allSmLabel = str(StrKey.allSalesmen)
+                        val filterItems = remember(salesmen) { listOf<UserEntity?>(null) + salesmen }
+                        val selectedSmText = filterSalesmanId?.let { userById[it]?.fullName } ?: allSmLabel
+                        FirozaEntityDropdown(
+                            label = str(StrKey.salesman),
+                            selectedText = selectedSmText,
+                            items = filterItems,
+                            itemLabel = { it?.fullName ?: allSmLabel },
+                            itemSubLabel = { it?.phone },
+                            isSelected = { it?.id == filterSalesmanId },
+                            onSelect = { filterSalesmanId = it?.id },
+                            modifier = Modifier.weight(1f).testTag("retailer_filter_salesman_dropdown")
+                        )
                     }
                 }
             }
@@ -346,17 +462,11 @@ fun RetailersScreen(
                 Card(
                     modifier = Modifier
                         .widthIn(max = 880.dp)
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        .fillMaxWidth(),
+                    shape = FirozaCardShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                 ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
@@ -434,7 +544,8 @@ fun RetailersScreen(
                                         if (!r.blocked && (user.isAdmin || user.permissions.sales)) {
                                             OutlinedButton(
                                                 onClick = { onStartSale(r.id) },
-                                                modifier = Modifier.weight(1f).testTag("retailer_new_sale_btn_${r.id}")
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("retailer_new_sale_btn_${r.id}")
                                             ) {
                                                 Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
@@ -445,7 +556,9 @@ fun RetailersScreen(
                                             OutlinedButton(
                                                 onClick = {
                                                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${r.phone}")))
-                                                }
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 44.dp)
                                             ) {
                                                 Icon(Icons.Default.Call, contentDescription = str(StrKey.phone), modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(4.dp))
@@ -472,23 +585,33 @@ fun RetailersScreen(
                                                 )
                                             }
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                            OutlinedTextField(
-                                                value = payAmountText,
-                                                onValueChange = { payAmountText = it },
-                                                label = { Text(str(StrKey.amount)) },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                modifier = Modifier.weight(1f).testTag("retailer_pay_amount_${r.id}")
-                                            )
-                                            OutlinedTextField(
-                                                value = payNoteText,
-                                                onValueChange = { payNoteText = it },
-                                                label = { Text(str(StrKey.note)) },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
+                                        FirozaResponsivePair(
+                                            minTwoColumnWidth = 280.dp,
+                                            spacing = 8.dp,
+                                            first = { mod ->
+                                                OutlinedTextField(
+                                                    value = payAmountText,
+                                                    onValueChange = { payAmountText = it },
+                                                    label = { Text(str(StrKey.amount)) },
+                                                    singleLine = true,
+                                                    shape = FirozaFieldShape,
+                                                    colors = firozaFieldColors(),
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = mod.testTag("retailer_pay_amount_${r.id}")
+                                                )
+                                            },
+                                            second = { mod ->
+                                                OutlinedTextField(
+                                                    value = payNoteText,
+                                                    onValueChange = { payNoteText = it },
+                                                    label = { Text(str(StrKey.note)) },
+                                                    singleLine = true,
+                                                    shape = FirozaFieldShape,
+                                                    colors = firozaFieldColors(),
+                                                    modifier = mod
+                                                )
+                                            }
+                                        )
                                         Button(
                                             onClick = {
                                                 val amt = payAmountText.toDoubleOrNull() ?: 0.0
@@ -502,7 +625,8 @@ fun RetailersScreen(
                                                 }
                                             },
                                             enabled = !busy && payAmountText.isNotBlank() && r.due > 0.005,
-                                            modifier = Modifier.fillMaxWidth().testTag("retailer_collect_btn_${r.id}")
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("retailer_collect_btn_${r.id}")
                                         ) {
                                             Text(str(StrKey.collectPayment))
                                         }
@@ -527,7 +651,8 @@ fun RetailersScreen(
                                                     r.salesTotal, r.paidTotal, r.due, ledger
                                                 )
                                             },
-                                            modifier = Modifier.testTag("retailer_print_ledger_${r.id}")
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.heightIn(min = 42.dp).testTag("retailer_print_ledger_${r.id}")
                                         ) {
                                             Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -535,30 +660,38 @@ fun RetailersScreen(
                                         }
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        DateInputField(
-                                            value = fromDate,
-                                            onValueChange = { fromDate = it; page = 0 },
-                                            label = str(StrKey.dateFrom),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        DateInputField(
-                                            value = toDate,
-                                            onValueChange = { toDate = it; page = 0 },
-                                            label = str(StrKey.dateTo),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
+                                    FirozaResponsivePair(
+                                        minTwoColumnWidth = 300.dp,
+                                        spacing = 8.dp,
+                                        first = { mod ->
+                                            DateInputField(
+                                                value = fromDate,
+                                                onValueChange = { fromDate = it; page = 0 },
+                                                label = str(StrKey.dateFrom),
+                                                modifier = mod
+                                            )
+                                        },
+                                        second = { mod ->
+                                            DateInputField(
+                                                value = toDate,
+                                                onValueChange = { toDate = it; page = 0 },
+                                                label = str(StrKey.dateTo),
+                                                modifier = mod
+                                            )
+                                        }
+                                    )
 
                                     if (ledger.isEmpty()) {
                                         Text(str(StrKey.noData), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     } else {
                                         val pageSize = 10
                                         val pageItems = ledger.drop(page * pageSize).take(pageSize)
-                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             pageItems.forEach { e ->
                                                 Card(
-                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                                    shape = FirozaCardShape,
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                                 ) {
                                                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                         Row(
@@ -614,7 +747,8 @@ fun RetailersScreen(
                                                                             )
                                                                         }
                                                                     }
-                                                                }
+                                                                },
+                                                                shape = FirozaButtonShape
                                                             ) {
                                                                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                                                 Spacer(Modifier.width(4.dp))
@@ -643,11 +777,13 @@ fun RetailersScreen(
                                                 ) {
                                                     OutlinedButton(
                                                         onClick = { if (page > 0) page-- },
-                                                        enabled = page > 0
+                                                        enabled = page > 0,
+                                                        shape = FirozaButtonShape
                                                     ) { Text(str(StrKey.previousPage)) }
                                                     OutlinedButton(
                                                         onClick = { if ((page + 1) * pageSize < ledger.size) page++ },
-                                                        enabled = (page + 1) * pageSize < ledger.size
+                                                        enabled = (page + 1) * pageSize < ledger.size,
+                                                        shape = FirozaButtonShape
                                                     ) { Text(str(StrKey.nextPage)) }
                                                 }
                                             }

@@ -299,9 +299,11 @@ fun ImeiScannerPanel(
                     val digits = next.filter { it.isDigit() }.take(15)
                     manualInput = digits
                 },
-                label = { Text(str(StrKey.typeImei)) },
+                label = { Text(str(StrKey.typeImei), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 placeholder = { Text("15-digit IMEI") },
                 singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done
@@ -316,8 +318,10 @@ fun ImeiScannerPanel(
             Button(
                 onClick = { submitManualInput(manualInput) },
                 enabled = manualInput.length >= 15,
+                shape = FirozaButtonShape,
                 modifier = Modifier
-                    .height(52.dp)
+                    .padding(top = 6.dp)
+                    .height(54.dp)
                     .testTag("imei_add_button")
             ) {
                 Icon(Icons.Default.Add, contentDescription = str(StrKey.add))
@@ -338,6 +342,7 @@ fun ImeiScannerPanel(
                             permLauncher.launch(Manifest.permission.CAMERA)
                         }
                     },
+                    shape = FirozaButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -353,6 +358,7 @@ fun ImeiScannerPanel(
                         scanning = false
                         pendingMultiImeis = emptyList()
                     },
+                    shape = FirozaButtonShape,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier
                         .fillMaxWidth()

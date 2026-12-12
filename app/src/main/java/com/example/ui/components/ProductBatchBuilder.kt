@@ -1,11 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,14 +21,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,30 +56,31 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.NewProductDraft
+import com.example.domain.ProductStockRow
 import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.util.Formatters
 
 private data class SmartphoneVariantRowState(
     val id: Int,
-    val spec: String = "",
+    val ramRom: String = "",
+    val color: String = "",
     val price: String = ""
 )
 
 private data class ButtonModelRowState(
     val id: Int,
-    val name: String = "",
-    val model: String = "",
+    val brand: String = "",
+    val modelName: String = "",
+    val color: String = "",
     val price: String = ""
 )
-
-private val RAM_ROM_PRESETS = listOf("4/64GB", "4/128GB", "6/128GB", "8/128GB", "8/256GB", "12/256GB")
-private val COLOR_PRESETS = listOf("Black", "Blue", "Green", "Silver", "Gold", "Purple")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProductAddComposer(
     busy: Boolean,
+    existingProducts: List<ProductStockRow> = emptyList(),
     onAddBatch: (List<NewProductDraft>) -> Unit,
     onShowToast: (String) -> Unit
 ) {
@@ -86,8 +88,13 @@ fun ProductAddComposer(
     var tabIndex by remember { mutableIntStateOf(0) }
     var nextRowId by remember { mutableIntStateOf(100) }
 
+    val brandOptions = remember(existingProducts) {
+        CatalogPresets.extractAllBrands(existingProducts)
+    }
+
     // Smartphone with variants state
-    var smartName by remember { mutableStateOf("") }
+    var smartBrand by remember { mutableStateOf("") }
+    var smartModel by remember { mutableStateOf("") }
     var smartThreshold by remember { mutableStateOf("") }
     val smartVariants = remember {
         mutableStateListOf(
@@ -96,7 +103,7 @@ fun ProductAddComposer(
         )
     }
 
-    // Button phone sequential list state (no variants)
+    // Button phone sequential list state
     val buttonRows = remember {
         mutableStateListOf(
             ButtonModelRowState(id = 51),
@@ -104,20 +111,21 @@ fun ProductAddComposer(
         )
     }
 
-    // Shared batch queue so owner can mix multiple smartphone families + button models and save all together
     val queuedDrafts = remember { mutableStateListOf<NewProductDraft>() }
 
     fun extractActiveSmartDrafts(): List<NewProductDraft> {
-        val cleanName = smartName.trim()
-        if (cleanName.isEmpty()) return emptyList()
+        val fullName = CatalogPresets.composeProductName(smartBrand, smartModel)
+        if (fullName.isEmpty()) return emptyList()
         val th = smartThreshold.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val nonEmptyRows = smartVariants.count { it.spec.isNotBlank() || it.price.isNotBlank() }
+        val nonEmptyRows = smartVariants.count {
+            it.ramRom.isNotBlank() || it.color.isNotBlank() || it.price.isNotBlank()
+        }
         return smartVariants.mapNotNull { row ->
             val p = row.price.trim().toDoubleOrNull()
-            val spec = row.spec.trim().ifBlank { null }
-            if (p != null && p >= 0 && (spec != null || nonEmptyRows == 1)) {
+            val spec = CatalogPresets.buildVariantSpec(row.ramRom, row.color)
+            if (p != null && p >= 0 && (spec != null || nonEmptyRows <= 1)) {
                 NewProductDraft(
-                    name = cleanName,
+                    name = fullName,
                     model = spec,
                     sellingPrice = p,
                     isSmartphone = true,
@@ -131,12 +139,12 @@ fun ProductAddComposer(
 
     fun extractActiveButtonDrafts(): List<NewProductDraft> {
         return buttonRows.mapNotNull { row ->
-            val cleanName = row.name.trim()
+            val fullName = CatalogPresets.composeProductName(row.brand, row.modelName)
             val p = row.price.trim().toDoubleOrNull()
-            if (cleanName.isNotEmpty() && p != null && p >= 0) {
+            if (fullName.isNotEmpty() && p != null && p >= 0) {
                 NewProductDraft(
-                    name = cleanName,
-                    model = row.model.trim().ifBlank { null },
+                    name = fullName,
+                    model = row.color.trim().ifBlank { null },
                     sellingPrice = p,
                     isSmartphone = false,
                     lowStockThreshold = 0
@@ -148,7 +156,8 @@ fun ProductAddComposer(
     }
 
     fun clearSmartForm() {
-        smartName = ""
+        smartBrand = ""
+        smartModel = ""
         smartThreshold = ""
         smartVariants.clear()
         smartVariants.add(SmartphoneVariantRowState(id = nextRowId++))
@@ -172,7 +181,12 @@ fun ProductAddComposer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(),
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -219,263 +233,101 @@ fun ProductAddComposer(
             }
 
             if (tabIndex == 0) {
-                // SMARTPHONE WITH MULTIPLE VARIANTS
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = smartName,
-                        onValueChange = { smartName = it },
-                        label = { Text("${str(StrKey.labelName)} (e.g. Samsung A15)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1.7f)
-                            .testTag("product_name_input")
-                    )
-                    OutlinedTextField(
-                        value = smartThreshold,
-                        onValueChange = { smartThreshold = it.filter(Char::isDigit) },
-                        label = { Text(str(StrKey.stockThreshold)) },
-                        placeholder = { Text("0") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(0.9f)
-                    )
-                }
-
-                // Quick RAM/ROM chips
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = str(StrKey.quickPresets),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        RAM_ROM_PRESETS.forEach { preset ->
-                            SuggestionChip(
-                                onClick = {
-                                    val blankIdx = smartVariants.indexOfFirst { it.spec.isBlank() }
-                                    if (blankIdx >= 0) {
-                                        smartVariants[blankIdx] = smartVariants[blankIdx].copy(spec = preset)
-                                    } else {
-                                        val lastPrice = smartVariants.lastOrNull()?.price ?: ""
-                                        smartVariants.add(
-                                            SmartphoneVariantRowState(
-                                                id = nextRowId++,
-                                                spec = preset,
-                                                price = lastPrice
-                                            )
-                                        )
-                                    }
-                                },
-                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
+                FirozaResponsivePair(
+                    minTwoColumnWidth = 300.dp,
+                    firstWeight = 1.25f,
+                    secondWeight = 0.75f,
+                    first = { mod ->
+                        FirozaComboDropdown(
+                            value = smartBrand,
+                            onValueChange = { smartBrand = it },
+                            label = str(StrKey.brand),
+                            options = brandOptions,
+                            leadingIcon = Icons.Default.PhoneAndroid,
+                            modifier = mod.testTag("product_brand_dropdown")
+                        )
+                    },
+                    second = { mod ->
+                        OutlinedTextField(
+                            value = smartThreshold,
+                            onValueChange = { smartThreshold = it.filter(Char::isDigit) },
+                            label = { Text(str(StrKey.stockThreshold), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("0") },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = mod
+                        )
                     }
+                )
 
-                    Text(
-                        text = str(StrKey.quickColors),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        COLOR_PRESETS.forEach { clr ->
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    // Append color to the last row if it doesn't already have one;
-                                    // otherwise duplicate its storage prefix with the new color as a new row
-                                    val lastIdx = smartVariants.lastIndex
-                                    if (lastIdx < 0) {
-                                        smartVariants.add(SmartphoneVariantRowState(id = nextRowId++, spec = clr))
-                                    } else {
-                                        val cur = smartVariants[lastIdx]
-                                        val curSpec = cur.spec.trim()
-                                        val hasKnownColor = COLOR_PRESETS.any { curSpec.contains(it, ignoreCase = true) }
-                                        when {
-                                            curSpec.isEmpty() -> smartVariants[lastIdx] = cur.copy(spec = clr)
-                                            !hasKnownColor -> smartVariants[lastIdx] = cur.copy(spec = "$curSpec · $clr")
-                                            else -> {
-                                                val baseStorage = curSpec.substringBefore("·").trim()
-                                                val nextSpec = if (baseStorage.isNotEmpty() && !COLOR_PRESETS.any { it.equals(baseStorage, ignoreCase = true) }) {
-                                                    "$baseStorage · $clr"
-                                                } else {
-                                                    clr
-                                                }
-                                                smartVariants.add(
-                                                    SmartphoneVariantRowState(
-                                                        id = nextRowId++,
-                                                        spec = nextSpec,
-                                                        price = cur.price
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                label = { Text(clr, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-                }
+                OutlinedTextField(
+                    value = smartModel,
+                    onValueChange = { smartModel = it },
+                    label = { Text("${str(StrKey.modelName)} (e.g. Spark 20, Note 13)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("product_name_input")
+                )
 
-                // Variant rows list
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     smartVariants.forEachIndexed { idx, row ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = row.spec,
-                                    onValueChange = { next ->
-                                        smartVariants[idx] = row.copy(spec = next)
-                                    },
-                                    label = { Text(str(StrKey.variantSpecHint)) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .weight(1.4f)
-                                        .testTag(if (idx == 0) "product_model_input" else "product_variant_spec_$idx")
-                                )
-                                OutlinedTextField(
-                                    value = row.price,
-                                    onValueChange = { next ->
-                                        smartVariants[idx] = row.copy(price = next)
-                                    },
-                                    label = { Text(str(StrKey.sellingPrice)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier
-                                        .weight(0.95f)
-                                        .testTag(if (idx == 0) "product_price_input" else "product_variant_price_$idx")
-                                )
-                                if (smartVariants.size > 1) {
-                                    IconButton(
-                                        onClick = { smartVariants.removeAt(idx) },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = str(StrKey.remove),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val lastPrice = smartVariants.lastOrNull()?.price ?: ""
-                            smartVariants.add(SmartphoneVariantRowState(id = nextRowId++, price = lastPrice))
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .testTag("add_variant_row_btn")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(str(StrKey.addVariantRow), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            val drafts = extractActiveSmartDrafts()
-                            if (drafts.isEmpty()) {
-                                onShowToast("Enter product name, variant, and valid price")
-                                return@FilledTonalButton
-                            }
-                            queuedDrafts.addAll(drafts)
-                            clearSmartForm()
-                        },
-                        enabled = activeValidCount > 0,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .testTag("queue_smart_variants_btn")
-                    ) {
-                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(str(StrKey.queueVariantsAndNext), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            } else {
-                // BUTTON PHONE: SEQUENTIAL MULTI-MODEL LIST (NO VARIANTS)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    buttonRows.forEachIndexed { idx, row ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val combinedSpec = CatalogPresets.buildVariantSpec(row.ramRom, row.color)
                                     Text(
-                                        text = "#${idx + 1} · ${str(StrKey.buttonPhone)}",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        text = if (combinedSpec != null) "#${idx + 1} · $combinedSpec"
+                                        else "#${idx + 1} · ${str(StrKey.variantSpecHint)}",
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {
-                                                // Duplicate row brand/price so adding multiple models from same brand is instant
-                                                buttonRows.add(
+                                                smartVariants.add(
                                                     idx + 1,
-                                                    ButtonModelRowState(
+                                                    SmartphoneVariantRowState(
                                                         id = nextRowId++,
-                                                        name = row.name,
-                                                        model = "",
+                                                        ramRom = row.ramRom,
+                                                        color = "",
                                                         price = row.price
                                                     )
                                                 )
                                             },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.ContentCopy,
-                                                contentDescription = "Duplicate row",
+                                                contentDescription = "Duplicate variant",
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                        if (buttonRows.size > 1) {
+                                        if (smartVariants.size > 1) {
                                             IconButton(
-                                                onClick = { buttonRows.removeAt(idx) },
-                                                modifier = Modifier.size(32.dp)
+                                                onClick = { smartVariants.removeAt(idx) },
+                                                modifier = Modifier.size(36.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.Close,
@@ -488,96 +340,264 @@ fun ProductAddComposer(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = row.name,
-                                        onValueChange = { buttonRows[idx] = row.copy(name = it) },
-                                        label = { Text(str(StrKey.labelName)) },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(1.2f)
-                                            .testTag("button_row_name_$idx")
-                                    )
-                                    OutlinedTextField(
-                                        value = row.model,
-                                        onValueChange = { buttonRows[idx] = row.copy(model = it) },
-                                        label = { Text(str(StrKey.model)) },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(0.9f)
-                                            .testTag("button_row_model_$idx")
-                                    )
-                                    OutlinedTextField(
-                                        value = row.price,
-                                        onValueChange = { buttonRows[idx] = row.copy(price = it) },
-                                        label = { Text(str(StrKey.price)) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier
-                                            .weight(0.9f)
-                                            .testTag("button_row_price_$idx")
-                                    )
-                                }
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 310.dp,
+                                    first = { mod ->
+                                        FirozaComboDropdown(
+                                            value = row.ramRom,
+                                            onValueChange = { next ->
+                                                smartVariants[idx] = row.copy(ramRom = next)
+                                            },
+                                            label = str(StrKey.ramStorage),
+                                            options = CatalogPresets.RAM_ROM_OPTIONS,
+                                            leadingIcon = Icons.Default.Memory,
+                                            modifier = mod.testTag(if (idx == 0) "product_model_input" else "product_variant_ram_$idx")
+                                        )
+                                    },
+                                    second = { mod ->
+                                        ColorVariationDropdown(
+                                            value = row.color,
+                                            onValueChange = { next ->
+                                                smartVariants[idx] = row.copy(color = next)
+                                            },
+                                            modifier = mod.testTag(if (idx == 0) "product_color_input" else "product_variant_color_$idx")
+                                        )
+                                    }
+                                )
+
+                                OutlinedTextField(
+                                    value = row.price,
+                                    onValueChange = { next ->
+                                        smartVariants[idx] = row.copy(price = next)
+                                    },
+                                    label = { Text(str(StrKey.sellingPrice)) },
+                                    singleLine = true,
+                                    shape = FirozaFieldShape,
+                                    colors = firozaFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag(if (idx == 0) "product_price_input" else "product_variant_price_$idx")
+                                )
                             }
                         }
                     }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                FirozaResponsivePair(
+                    minTwoColumnWidth = 300.dp,
+                    first = { mod ->
                         OutlinedButton(
-                            onClick = { buttonRows.add(ButtonModelRowState(id = nextRowId++)) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("add_button_model_row_btn")
+                            onClick = {
+                                val last = smartVariants.lastOrNull()
+                                smartVariants.add(
+                                    SmartphoneVariantRowState(
+                                        id = nextRowId++,
+                                        ramRom = last?.ramRom ?: "",
+                                        price = last?.price ?: ""
+                                    )
+                                )
+                            },
+                            shape = FirozaButtonShape,
+                            modifier = mod.height(48.dp).testTag("add_variant_row_btn")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(str(StrKey.addButtonModelRow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(str(StrKey.addVariantRow), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-
+                    },
+                    second = { mod ->
                         FilledTonalButton(
                             onClick = {
-                                val drafts = extractActiveButtonDrafts()
+                                val drafts = extractActiveSmartDrafts()
                                 if (drafts.isEmpty()) {
-                                    onShowToast("Enter at least one button phone name and valid price")
+                                    onShowToast("Select brand/model, variant, and valid price")
                                     return@FilledTonalButton
                                 }
                                 queuedDrafts.addAll(drafts)
-                                clearButtonRows()
+                                clearSmartForm()
                             },
                             enabled = activeValidCount > 0,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("queue_button_models_btn")
+                            shape = FirozaButtonShape,
+                            modifier = mod.height(48.dp).testTag("queue_smart_variants_btn")
                         ) {
                             Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(str(StrKey.queueVariantsAndNext), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    buttonRows.forEachIndexed { idx, row ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val preview = CatalogPresets.composeProductName(row.brand, row.modelName)
+                                        .ifBlank { str(StrKey.buttonPhone) }
+                                    Text(
+                                        text = "#${idx + 1} · $preview",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                buttonRows.add(
+                                                    idx + 1,
+                                                    ButtonModelRowState(
+                                                        id = nextRowId++,
+                                                        brand = row.brand,
+                                                        modelName = "",
+                                                        color = row.color,
+                                                        price = row.price
+                                                    )
+                                                )
+                                            },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.ContentCopy,
+                                                contentDescription = "Duplicate row",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        if (buttonRows.size > 1) {
+                                            IconButton(
+                                                onClick = { buttonRows.removeAt(idx) },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = str(StrKey.remove),
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 310.dp,
+                                    firstWeight = 0.95f,
+                                    secondWeight = 1.05f,
+                                    first = { mod ->
+                                        FirozaComboDropdown(
+                                            value = row.brand,
+                                            onValueChange = { buttonRows[idx] = row.copy(brand = it) },
+                                            label = str(StrKey.brand),
+                                            options = brandOptions,
+                                            modifier = mod.testTag("button_row_brand_$idx")
+                                        )
+                                    },
+                                    second = { mod ->
+                                        OutlinedTextField(
+                                            value = row.modelName,
+                                            onValueChange = { buttonRows[idx] = row.copy(modelName = it) },
+                                            label = { Text("${str(StrKey.modelName)} (e.g. it2163)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            modifier = mod.testTag("button_row_name_$idx")
+                                        )
+                                    }
+                                )
+
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 310.dp,
+                                    first = { mod ->
+                                        ColorVariationDropdown(
+                                            value = row.color,
+                                            onValueChange = { buttonRows[idx] = row.copy(color = it) },
+                                            modifier = mod.testTag("button_row_color_$idx")
+                                        )
+                                    },
+                                    second = { mod ->
+                                        OutlinedTextField(
+                                            value = row.price,
+                                            onValueChange = { buttonRows[idx] = row.copy(price = it) },
+                                            label = { Text(str(StrKey.sellingPrice), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = mod.testTag("button_row_price_$idx")
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 300.dp,
+                        first = { mod ->
+                            OutlinedButton(
+                                onClick = { buttonRows.add(ButtonModelRowState(id = nextRowId++)) },
+                                shape = FirozaButtonShape,
+                                modifier = mod.height(48.dp).testTag("add_button_model_row_btn")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.addButtonModelRow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        second = { mod ->
+                            FilledTonalButton(
+                                onClick = {
+                                    val drafts = extractActiveButtonDrafts()
+                                    if (drafts.isEmpty()) {
+                                        onShowToast("Enter at least one button phone model and valid price")
+                                        return@FilledTonalButton
+                                    }
+                                    queuedDrafts.addAll(drafts)
+                                    clearButtonRows()
+                                },
+                                enabled = activeValidCount > 0,
+                                shape = FirozaButtonShape,
+                                modifier = mod.height(48.dp).testTag("queue_button_models_btn")
+                            ) {
+                                Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.queueVariantsAndNext), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    )
                 }
             }
 
             // Shared batch queue preview
             if (queuedDrafts.isNotEmpty()) {
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Card(
+                    shape = FirozaFieldShape,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                     ),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -608,7 +628,7 @@ fun ProductAddComposer(
                                 )
                                 IconButton(
                                     onClick = { queuedDrafts.removeAt(qIdx) },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(30.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
@@ -628,7 +648,7 @@ fun ProductAddComposer(
                     val active = if (tabIndex == 0) extractActiveSmartDrafts() else extractActiveButtonDrafts()
                     val all = (queuedDrafts.toList() + active)
                     if (all.isEmpty()) {
-                        onShowToast("Enter product name, variant/model and valid price")
+                        onShowToast("Enter product brand/model, variant and valid price")
                         return@Button
                     }
                     onAddBatch(all)
@@ -637,6 +657,7 @@ fun ProductAddComposer(
                     clearButtonRows()
                 },
                 enabled = !busy && totalReadyCount > 0,
+                shape = FirozaButtonShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)

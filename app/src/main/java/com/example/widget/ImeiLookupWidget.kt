@@ -66,7 +66,7 @@ private fun ImeiLookupContent(context: Context, s: WidgetSnapshot) {
 
     FirozaWidgetShell(
         title = title,
-        subtitle = if (s.signedIn) "${I18nDict.get(StrKey.imei, s.lang)}: $totalImeis" else s.businessName,
+        subtitle = if (s.signedIn) "${I18nDict.get(StrKey.products, s.lang)}: $totalImeis" else s.businessName,
         onHeaderClick = actionStartActivity(
             WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_IMEI_LOOKUP, autoScan = true)
         )

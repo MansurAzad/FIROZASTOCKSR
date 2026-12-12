@@ -18,6 +18,7 @@ import com.example.data.local.StockReceiptEntity
 import com.example.data.local.SupplierPaymentEntity
 import com.example.data.local.UserEntity
 import com.example.domain.ActionPermissions
+import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
@@ -27,14 +28,18 @@ import com.example.domain.DealerFacts
 import com.example.domain.DealerRiskRow
 import com.example.domain.HandImei
 import com.example.domain.ImeiCheckResult
+import com.example.domain.LastBackupMeta
 import com.example.domain.LowStockProduct
 import com.example.domain.NewProductDraft
 import com.example.domain.OverdueRetailer
 import com.example.domain.ProductStockRow
 import com.example.domain.ReceiptItemLine
 import com.example.domain.RecordUpdateValues
+import com.example.domain.ResetMode
+import com.example.domain.RestoreOptions
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerLedgerEntry
+import com.example.domain.SafetySnapshotMeta
 import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanProductHolding
 import com.example.domain.SalesmanSummaryData
@@ -85,6 +90,8 @@ class FirozaRepository(
 
     val langFlow: Flow<AppLang> = prefs.langFlow
     val businessInfoFlow: Flow<BusinessInfo> = prefs.businessInfoFlow
+    val lastBackupMetaFlow: Flow<LastBackupMeta?> = prefs.lastBackupMetaFlow
+    val safetySnapshotMetaFlow: Flow<SafetySnapshotMeta?> = prefs.safetySnapshotMetaFlow
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val currentUserFlow: Flow<CurrentUser?> = prefs.currentUserIdFlow.flatMapLatest { uid ->
@@ -1778,31 +1785,42 @@ class FirozaRepository(
 
     suspend fun exportBusinessData(actorId: String): BackupSummary {
         val actor = requireActiveAdmin(actorId)
-        val snapshotObj = buildBusinessSnapshotJson()
-        val snapshotText = snapshotObj.toString()
         val exportId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
+        val tablesObj = buildBusinessSnapshotJson()
+        val prefsObj = buildPreferencesSnapshotJson()
+        val checksum = computePayloadSha256(tablesObj, prefsObj)
+
+        val root = JSONObject()
+            .put("format", "firoza-business-data")
+            .put("version", 4)
+            .put("source", exportId)
+            .put("exported_at", Instant.ofEpochMilli(now).toString())
+            .put("checksum_sha256", checksum)
+            .put("preferences", prefsObj)
+            .put("tables", tablesObj)
+
         db.auditAndExportDao().insertExport(
             BusinessExportEntity(
                 id = exportId,
                 actor = actor.id,
-                snapshotJson = snapshotText,
+                snapshotJson = root.toString(),
                 createdAt = now
             )
         )
-        val root = JSONObject()
-            .put("format", "firoza-business-data")
-            .put("version", 3)
-            .put("source", exportId)
-            .put("exported_at", Instant.ofEpochMilli(now).toString())
-            .put("tables", snapshotObj)
 
         val counts = linkedMapOf<String, Int>()
-        val keys = snapshotObj.keys()
+        val keys = tablesObj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            counts[k] = snapshotObj.getJSONArray(k).length()
+            counts[k] = tablesObj.getJSONArray(k).length()
         }
+        val totalRecords = counts.values.sum()
+        val summaryText = listOf("products", "imei_units", "retailers", "sales", "stock_receipts", "users")
+            .mapNotNull { k -> counts[k]?.let { "$k:$it" } }
+            .joinToString(", ")
+        prefs.saveLastBackupMeta(now, totalRecords, summaryText)
+
         return BackupSummary(
             json = root.toString(2),
             backupId = exportId,
@@ -1811,25 +1829,162 @@ class FirozaRepository(
         )
     }
 
-    suspend fun resetBusinessData(actorId: String, confirmation: String, safetyBackupId: String) {
+    private suspend fun saveInternalSafetySnapshot(actorId: String, reasonTag: String): String {
+        val exportId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val tablesObj = buildBusinessSnapshotJson()
+        val prefsObj = buildPreferencesSnapshotJson()
+        val checksum = computePayloadSha256(tablesObj, prefsObj)
+        val root = JSONObject()
+            .put("format", "firoza-business-data")
+            .put("version", 4)
+            .put("source", exportId)
+            .put("exported_at", Instant.ofEpochMilli(now).toString())
+            .put("checksum_sha256", checksum)
+            .put("preferences", prefsObj)
+            .put("tables", tablesObj)
+        db.auditAndExportDao().insertExport(
+            BusinessExportEntity(
+                id = exportId,
+                actor = actorId,
+                snapshotJson = root.toString(),
+                createdAt = now
+            )
+        )
+        prefs.saveSafetySnapshotMeta(exportId, now, reasonTag)
+        return exportId
+    }
+
+    suspend fun exportSafetySnapshotJson(actorId: String): BackupSummary {
+        requireActiveAdmin(actorId)
+        val meta = prefs.safetySnapshotMetaFlow.first()
+            ?: throw IllegalStateException("No auto-safety snapshot available")
+        val export = db.auditAndExportDao().getExportById(meta.exportId)
+            ?: throw IllegalStateException("Safety snapshot record not found")
+        val root = JSONObject(export.snapshotJson)
+        val tablesObj = root.optJSONObject("tables") ?: JSONObject()
+        val counts = linkedMapOf<String, Int>()
+        val keys = tablesObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            counts[k] = tablesObj.optJSONArray(k)?.length() ?: 0
+        }
+        return BackupSummary(
+            json = root.toString(2),
+            backupId = export.id,
+            exportedAt = export.createdAt,
+            counts = counts
+        )
+    }
+
+    fun inspectBackupJson(backupJsonText: String): BackupPreviewInfo {
+        if (backupJsonText.isBlank()) {
+            return BackupPreviewInfo(
+                valid = false, version = 0, exportedAtIso = "", businessName = null,
+                checksumStatus = "invalid", errorMessage = "Empty file",
+                counts = emptyMap(), hasUsers = false, hasBusinessInfo = false,
+                hasAuditLogs = false, hasRiskAndBlocks = false
+            )
+        }
+        return try {
+            val root = JSONObject(backupJsonText)
+            if (root.optString("format") != "firoza-business-data") {
+                return BackupPreviewInfo(
+                    valid = false, version = 0, exportedAtIso = "", businessName = null,
+                    checksumStatus = "invalid", errorMessage = "Not a FIROZA backup file",
+                    counts = emptyMap(), hasUsers = false, hasBusinessInfo = false,
+                    hasAuditLogs = false, hasRiskAndBlocks = false
+                )
+            }
+            val version = root.optInt("version", -1)
+            if (version !in 1..4) {
+                return BackupPreviewInfo(
+                    valid = false, version = version, exportedAtIso = "", businessName = null,
+                    checksumStatus = "invalid", errorMessage = "Unsupported backup version: v$version",
+                    counts = emptyMap(), hasUsers = false, hasBusinessInfo = false,
+                    hasAuditLogs = false, hasRiskAndBlocks = false
+                )
+            }
+            val tables = root.getJSONObject("tables")
+            val prefsObj = root.optJSONObject("preferences")
+            val expectedHash = root.optString("checksum_sha256", "")
+            val checksumStatus = when {
+                version >= 4 && expectedHash.isNotBlank() -> {
+                    val actualHash = computePayloadSha256(tables, prefsObj)
+                    if (actualHash.equals(expectedHash, ignoreCase = true)) "verified" else "corrupted"
+                }
+                else -> "legacy"
+            }
+            if (checksumStatus == "corrupted") {
+                return BackupPreviewInfo(
+                    valid = false, version = version,
+                    exportedAtIso = root.optString("exported_at", ""),
+                    businessName = prefsObj?.optJSONObject("business_info")?.optString("name")?.ifBlank { null },
+                    checksumStatus = "corrupted",
+                    errorMessage = "Checksum mismatch — file is corrupted or modified",
+                    counts = emptyMap(), hasUsers = false, hasBusinessInfo = false,
+                    hasAuditLogs = false, hasRiskAndBlocks = false
+                )
+            }
+            val counts = linkedMapOf<String, Int>()
+            val keys = tables.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                counts[k] = tables.optJSONArray(k)?.length() ?: 0
+            }
+            val bizName = prefsObj?.optJSONObject("business_info")?.optString("name")?.ifBlank { null }
+            BackupPreviewInfo(
+                valid = true,
+                version = version,
+                exportedAtIso = root.optString("exported_at", ""),
+                businessName = bizName,
+                checksumStatus = checksumStatus,
+                errorMessage = null,
+                counts = counts,
+                hasUsers = (counts["users"] ?: 0) > 0,
+                hasBusinessInfo = prefsObj != null,
+                hasAuditLogs = (counts["business_audit"] ?: 0) > 0,
+                hasRiskAndBlocks = (counts["dealer_blocks"] ?: 0) > 0 || (counts["dealer_risk_assessments"] ?: 0) > 0
+            )
+        } catch (e: Exception) {
+            BackupPreviewInfo(
+                valid = false, version = 0, exportedAtIso = "", businessName = null,
+                checksumStatus = "invalid", errorMessage = e.message ?: "Invalid JSON format",
+                counts = emptyMap(), hasUsers = false, hasBusinessInfo = false,
+                hasAuditLogs = false, hasRiskAndBlocks = false
+            )
+        }
+    }
+
+    suspend fun resetBusinessData(
+        actorId: String,
+        confirmation: String,
+        safetyBackupId: String,
+        mode: ResetMode = ResetMode.BUSINESS_ONLY
+    ) {
         val actor = requireActiveAdmin(actorId)
         if (confirmation != RESET_PHRASE) {
             throw IllegalArgumentException("Owner confirmation phrase required")
         }
-        val export = db.auditAndExportDao().getExport(safetyBackupId, actor.id)
-            ?: throw IllegalStateException("Download a fresh backup first")
         val now = System.currentTimeMillis()
-        if (now - export.createdAt > THIRTY_MIN_MS) {
-            throw IllegalStateException("Safety backup expired (30 minute window); export again")
-        }
-        val currentSnapshot = buildBusinessSnapshotJson().toString()
-        if (export.snapshotJson != currentSnapshot) {
-            throw IllegalStateException("Data has changed since backup; export a fresh backup first")
-        }
+        val autoSafetyId = saveInternalSafetySnapshot(
+            actor.id,
+            if (mode == ResetMode.FACTORY_FULL) "pre_factory_reset" else "pre_business_reset"
+        )
 
         db.withTransaction {
             clearBusinessTables()
-            insertAudit(actor.id, "reset", null, null, RESET_PHRASE, safetyBackupId, null, now)
+            if (mode == ResetMode.FACTORY_FULL) {
+                db.auditAndExportDao().deleteAllAudit()
+                db.userDao().deleteOtherUsers(actor.id)
+                insertAudit(actor.id, "factory_reset", null, null, RESET_PHRASE, autoSafetyId, "FACTORY_FULL", now)
+            } else {
+                insertAudit(actor.id, "reset", null, null, RESET_PHRASE, autoSafetyId, "BUSINESS_ONLY", now)
+            }
+        }
+        if (mode == ResetMode.FACTORY_FULL) {
+            prefs.saveBusinessInfo(BusinessInfo.DEFAULT)
+            prefs.clearLastBackupMeta()
         }
     }
 
@@ -1837,7 +1992,8 @@ class FirozaRepository(
         actorId: String,
         confirmation: String,
         backupJsonText: String,
-        safetyBackupId: String
+        safetyBackupId: String,
+        options: RestoreOptions = RestoreOptions()
     ) {
         val actor = requireActiveAdmin(actorId)
         if (confirmation != RESTORE_PHRASE) {
@@ -1848,16 +2004,21 @@ class FirozaRepository(
             throw IllegalArgumentException("Invalid backup format")
         }
         val version = root.optInt("version", -1)
-        if (version !in listOf(1, 2, 3)) {
+        if (version !in 1..4) {
             throw IllegalArgumentException("Unsupported backup version")
         }
         val tables = root.getJSONObject("tables")
-        val export = db.auditAndExportDao().getExport(safetyBackupId, actor.id)
-            ?: throw IllegalStateException("Export a fresh safety backup first")
-        val now = System.currentTimeMillis()
-        if (now - export.createdAt > THIRTY_MIN_MS || export.snapshotJson != buildBusinessSnapshotJson().toString()) {
-            throw IllegalStateException("Export a fresh safety backup first")
+        val prefsObj = root.optJSONObject("preferences")
+        val expectedHash = root.optString("checksum_sha256", "")
+        if (version >= 4 && expectedHash.isNotBlank()) {
+            val actualHash = computePayloadSha256(tables, prefsObj)
+            if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+                throw IllegalArgumentException("Backup integrity check failed (checksum mismatch)")
+            }
         }
+
+        val now = System.currentTimeMillis()
+        val autoSafetyId = saveInternalSafetySnapshot(actor.id, "pre_restore")
 
         val products = parseProducts(tables.optJSONArray("products"))
         val retailers = parseRetailers(tables.optJSONArray("retailers"))
@@ -1868,21 +2029,98 @@ class FirozaRepository(
         val retPayments = parseRetailerPayments(tables.optJSONArray("retailer_payments"))
         val supPayments = parseSupplierPayments(tables.optJSONArray("supplier_payments"))
         val deposits = parseDeposits(tables.optJSONArray("deposits"))
+        val blocks = parseDealerBlocks(tables.optJSONArray("dealer_blocks"))
+        val riskAssessments = parseDealerRiskAssessments(tables.optJSONArray("dealer_risk_assessments"))
+        val restoredUsers = parseUsers(tables.optJSONArray("users"))
+        val restoredAudit = parseAuditLogs(tables.optJSONArray("business_audit"))
+
+        var activeUserIdAfterRestore = actor.id
 
         db.withTransaction {
             clearBusinessTables()
-            db.productDao().insertAll(products)
-            db.retailerDao().insertAll(retailers)
-            db.stockReceiptDao().insertAll(receipts)
+            if (products.isNotEmpty()) db.productDao().insertAll(products)
+            if (retailers.isNotEmpty()) db.retailerDao().insertAll(retailers)
+            if (receipts.isNotEmpty()) db.stockReceiptDao().insertAll(receipts)
             if (imeis.isNotEmpty()) db.imeiUnitDao().insertAll(imeis)
-            db.saleDao().insertAll(sales)
-            db.stockMovementDao().insertAll(movements)
-            db.retailerPaymentDao().insertAll(retPayments)
-            db.supplierPaymentDao().insertAll(supPayments)
-            db.depositDao().insertAll(deposits)
-            // Note: dealer_blocks and dealer_risk_assessments are intentionally not restored so they require fresh owner confirmation.
-            insertAudit(actor.id, "restore", null, null, RESTORE_PHRASE, safetyBackupId, "v$version", now)
+            if (sales.isNotEmpty()) db.saleDao().insertAll(sales)
+            if (movements.isNotEmpty()) db.stockMovementDao().insertAll(movements)
+            if (retPayments.isNotEmpty()) db.retailerPaymentDao().insertAll(retPayments)
+            if (supPayments.isNotEmpty()) db.supplierPaymentDao().insertAll(supPayments)
+            if (deposits.isNotEmpty()) db.depositDao().insertAll(deposits)
+
+            if (options.restoreRiskAndBlocks) {
+                if (blocks.isNotEmpty()) db.dealerRiskDao().insertAllBlocks(blocks)
+                if (riskAssessments.isNotEmpty()) db.dealerRiskDao().upsertAssessments(riskAssessments)
+            }
+
+            if (options.restoreUsersAndAccess && restoredUsers.isNotEmpty()) {
+                val matchingAdmin = restoredUsers.find {
+                    it.email.equals(actor.email, ignoreCase = true) && it.role == "admin" && it.active
+                } ?: restoredUsers.find { it.role == "admin" && it.active }
+
+                db.userDao().deleteAll()
+                db.userDao().insertAll(restoredUsers)
+                if (matchingAdmin != null) {
+                    activeUserIdAfterRestore = matchingAdmin.id
+                } else {
+                    db.userDao().insertAll(listOf(actor))
+                    activeUserIdAfterRestore = actor.id
+                }
+            }
+
+            if (options.restoreAuditLogs && restoredAudit.isNotEmpty()) {
+                db.auditAndExportDao().deleteAllAudit()
+                db.auditAndExportDao().insertAllAudit(restoredAudit)
+            }
+
+            insertAudit(
+                activeUserIdAfterRestore,
+                "restore",
+                null,
+                null,
+                RESTORE_PHRASE,
+                autoSafetyId,
+                "v$version (p=${products.size}, r=${retailers.size}, s=${sales.size}, u=${restoredUsers.size})",
+                now
+            )
         }
+
+        prefs.setCurrentUserId(activeUserIdAfterRestore)
+        if (options.restoreBusinessInfoAndLang && prefsObj != null) {
+            prefsObj.optJSONObject("business_info")?.let { bi ->
+                val name = bi.optString("name").trim()
+                val address = bi.optString("address").trim()
+                val phone = bi.optString("phone").trim()
+                if (name.isNotEmpty()) {
+                    prefs.saveBusinessInfo(
+                        BusinessInfo(
+                            name = name,
+                            address = address.ifBlank { BusinessInfo.DEFAULT.address },
+                            phone = phone.ifBlank { BusinessInfo.DEFAULT.phone }
+                        )
+                    )
+                }
+            }
+            val code = prefsObj.optString("lang")
+            if (code == "bn" || code == "en") {
+                prefs.setLang(AppLang.fromCode(code))
+            }
+        }
+    }
+
+    suspend fun rollbackToLastSafetySnapshot(actorId: String) {
+        requireActiveAdmin(actorId)
+        val meta = prefs.safetySnapshotMetaFlow.first()
+            ?: throw IllegalStateException("No auto-safety snapshot available")
+        val export = db.auditAndExportDao().getExportById(meta.exportId)
+            ?: throw IllegalStateException("Safety snapshot record not found")
+        restoreBusinessData(
+            actorId = actorId,
+            confirmation = RESTORE_PHRASE,
+            backupJsonText = export.snapshotJson,
+            safetyBackupId = export.id,
+            options = RestoreOptions()
+        )
     }
 
     private suspend fun clearBusinessTables() {
@@ -1899,7 +2137,40 @@ class FirozaRepository(
         db.productDao().deleteAll()
     }
 
+    private suspend fun buildPreferencesSnapshotJson(): JSONObject {
+        val biz = prefs.businessInfoFlow.first()
+        val lang = prefs.langFlow.first()
+        return JSONObject()
+            .put("lang", lang.code)
+            .put(
+                "business_info",
+                JSONObject()
+                    .put("name", biz.name)
+                    .put("address", biz.address)
+                    .put("phone", biz.phone)
+            )
+    }
+
     private suspend fun buildBusinessSnapshotJson(): JSONObject {
+        val users = JSONArray().apply {
+            db.userDao().getAll().sortedBy { it.id }.forEach { u ->
+                put(
+                    JSONObject()
+                        .put("id", u.id)
+                        .put("email", u.email)
+                        .put("password_hash", u.passwordHash)
+                        .put("full_name", u.fullName)
+                        .put("phone", u.phone)
+                        .put("role", u.role)
+                        .put("active", u.active)
+                        .put("perm_sales", u.permSales)
+                        .put("perm_returns", u.permReturns)
+                        .put("perm_retailer_manage", u.permRetailerManage)
+                        .put("perm_collect_payment", u.permCollectPayment)
+                        .put("created_at", u.createdAt)
+                )
+            }
+        }
         val products = JSONArray().apply {
             db.productDao().getAll().sortedBy { it.id }.forEach { p ->
                 put(
@@ -2057,11 +2328,31 @@ class FirozaRepository(
                         .put("action_bn", a.actionBn)
                         .put("action_en", a.actionEn)
                         .put("assessed_at", a.assessedAt)
+                        .put("assessed_by", a.assessedBy)
+                        .put("model", a.model)
+                        .put("facts_json", a.factsJson)
+                )
+            }
+        }
+        val audits = JSONArray().apply {
+            db.auditAndExportDao().getAllAudit().forEach { a ->
+                put(
+                    JSONObject()
+                        .put("id", a.id)
+                        .put("actor", a.actor)
+                        .put("action", a.action)
+                        .put("entity", a.entity)
+                        .put("entity_id", a.entityId)
+                        .put("reason", a.reason)
+                        .put("before_data", a.beforeData)
+                        .put("after_data", a.afterData)
+                        .put("created_at", a.createdAt)
                 )
             }
         }
 
         return JSONObject()
+            .put("users", users)
             .put("products", products)
             .put("retailers", retailers)
             .put("stock_receipts", receipts)
@@ -2073,6 +2364,42 @@ class FirozaRepository(
             .put("deposits", deposits)
             .put("dealer_blocks", blocks)
             .put("dealer_risk_assessments", risks)
+            .put("business_audit", audits)
+    }
+
+    private fun computePayloadSha256(tables: JSONObject, preferences: JSONObject?): String {
+        val canonical = buildString {
+            append(canonicalJson(tables))
+            if (preferences != null) {
+                append("|")
+                append(canonicalJson(preferences))
+            }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun canonicalJson(value: Any?): String {
+        return when (value) {
+            null, JSONObject.NULL -> "null"
+            is JSONObject -> {
+                val sortedKeys = buildList {
+                    val it = value.keys()
+                    while (it.hasNext()) add(it.next())
+                }.sorted()
+                sortedKeys.joinToString(",", "{", "}") { k ->
+                    JSONObject.quote(k) + ":" + canonicalJson(value.opt(k))
+                }
+            }
+            is JSONArray -> {
+                (0 until value.length()).joinToString(",", "[", "]") { idx ->
+                    canonicalJson(value.opt(idx))
+                }
+            }
+            is String -> JSONObject.quote(value)
+            is Number, is Boolean -> value.toString()
+            else -> JSONObject.quote(value.toString())
+        }
     }
 
     private suspend fun insertAudit(
@@ -2470,6 +2797,77 @@ class FirozaRepository(
                 amount = o.getDouble("amount"),
                 note = o.optString("note").ifBlank { null },
                 receivedBy = o.optString("received_by").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseUsers(arr: JSONArray?): List<UserEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            UserEntity(
+                id = o.getString("id"),
+                email = o.getString("email"),
+                passwordHash = o.getString("password_hash"),
+                fullName = o.getString("full_name"),
+                phone = o.optString("phone").ifBlank { null },
+                role = o.optString("role", "salesman"),
+                active = o.optBoolean("active", true),
+                permSales = o.optBoolean("perm_sales", true),
+                permReturns = o.optBoolean("perm_returns", true),
+                permRetailerManage = o.optBoolean("perm_retailer_manage", true),
+                permCollectPayment = o.optBoolean("perm_collect_payment", true),
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseDealerBlocks(arr: JSONArray?): List<DealerBlockEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            DealerBlockEntity(
+                retailerId = o.getString("retailer_id"),
+                blocked = o.optBoolean("blocked", false),
+                confirmedBy = o.optString("confirmed_by", ""),
+                confirmedAt = parseTimestamp(o.opt("confirmed_at"))
+            )
+        }
+    }
+
+    private fun parseDealerRiskAssessments(arr: JSONArray?): List<DealerRiskAssessmentEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            DealerRiskAssessmentEntity(
+                retailerId = o.getString("retailer_id"),
+                score = o.optInt("score", 0),
+                reasonBn = o.optString("reason_bn", ""),
+                reasonEn = o.optString("reason_en", ""),
+                actionBn = o.optString("action_bn", ""),
+                actionEn = o.optString("action_en", ""),
+                assessedAt = parseTimestamp(o.opt("assessed_at")),
+                assessedBy = o.optString("assessed_by", ""),
+                model = o.optString("model", "local-rules-v1"),
+                factsJson = o.optString("facts_json", "{}")
+            )
+        }
+    }
+
+    private fun parseAuditLogs(arr: JSONArray?): List<BusinessAuditEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            BusinessAuditEntity(
+                id = o.getString("id"),
+                actor = o.getString("actor"),
+                action = o.getString("action"),
+                entity = o.optString("entity").ifBlank { null },
+                entityId = o.optString("entity_id").ifBlank { null },
+                reason = o.optString("reason").ifBlank { null },
+                beforeData = o.optString("before_data").ifBlank { null },
+                afterData = o.optString("after_data").ifBlank { null },
                 createdAt = parseTimestamp(o.opt("created_at"))
             )
         }

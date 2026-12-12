@@ -247,6 +247,8 @@ enum class StrKey {
     periodSummary,
     quickActions,
     newSale,
+    salesman,
+    retailer,
     torch,
     autoZoom,
     tapToFocusHint,
@@ -297,7 +299,41 @@ enum class StrKey {
     allTimeLabel,
     runRiskScan,
     openFullApp,
-    recentSuppliersLabel
+    recentSuppliersLabel,
+    brand,
+    allBrands,
+    selectBrand,
+    colorVariation,
+    allColors,
+    selectColor,
+    ramStorage,
+    modelName,
+    selectSupplier,
+    customValueHint,
+    quickPurchase,
+    customer,
+    quickPaySupplier,
+    shareBackup,
+    backupPreview,
+    integrityVerified,
+    integrityCorrupted,
+    legacyBackup,
+    restoreUsersOption,
+    restoreSettingsOption,
+    restoreRiskOption,
+    restoreAuditOption,
+    resetModeBusiness,
+    resetModeFactory,
+    resetBusinessDesc,
+    resetFactoryDesc,
+    safetyRollbackTitle,
+    safetyRollbackDesc,
+    rollbackNow,
+    saveSafetyFile,
+    lastSavedBackup,
+    liveDataOverview,
+    confirmRestoreTitle,
+    confirmResetTitle
 }
 
 object I18nDict {
@@ -362,26 +398,26 @@ object I18nDict {
         StrKey.localData to ("এই ডিভাইসের তথ্য" to "Device data"),
         StrKey.clearCache to ("সংরক্ষিত তথ্য পরিষ্কার" to "Clear saved data"),
         StrKey.syncNow to ("এখন সিঙ্ক করুন" to "Sync now"),
-        StrKey.backup to ("ব্যবসায়িক তথ্য সংরক্ষণ" to "Business data backup"),
-        StrKey.downloadBackup to ("ব্যাকআপ এক্সপোর্ট" to "Export backup"),
-        StrKey.restore to ("ব্যবসায়িক তথ্য ফিরিয়ে আনুন" to "Restore business data"),
-        StrKey.resetAll to ("সব হিসাব ও তালিকা রিসেট" to "Reset all accounts & lists"),
+        StrKey.backup to ("৩৬০° সম্পূর্ণ ব্যাকআপ" to "360° Full Backup"),
+        StrKey.downloadBackup to ("ফাইল সেভ করুন" to "Save Backup File"),
+        StrKey.restore to ("৩৬০° ডাটা ও সিস্টেম রিস্টোর" to "360° Data & System Restore"),
+        StrKey.resetAll to ("ডাটা ও সিস্টেম রিসেট" to "Data & System Reset"),
         StrKey.backupScope to (
-            "শুধু ব্যবসায়িক তালিকা ও লেনদেন; লগইন, কোম্পানি সেটিংস ও সম্পূর্ণ ডাটাবেজ অন্তর্ভুক্ত নয়। ফাইল নিরাপদে রাখুন।" to
-                "Business lists and transactions only; excludes login accounts and company settings. Keep the file private."
+            "প্রোডাক্ট, IMEI, ক্রয় রসিদ, বিক্রি, স্টক মুভমেন্ট, রিটেইলার, বাকি/আদায়, জমা, সাপ্লায়ার হিসাব, ডিলার ব্লক/ঝুঁকি, ইউজার ও অ্যাক্সেস, অডিট লগ এবং কোম্পানি সেটিংসসহ সম্পূর্ণ ডাটা SHA-256 নিরাপত্তা যাচাইসহ সংরক্ষিত হয়।" to
+                "Exports all data with SHA-256 verification: products, IMEIs, stock receipts, sales, movements, retailers, payments, deposits, supplier accounts, dealer blocks/risks, user accounts & permissions, audit logs, and company settings."
             ),
         StrKey.restoreScope to (
-            "অপরিবর্তিত FIROZA ব্যাকআপ JSON গ্রহণযোগ্য। বর্তমান হিসাব প্রতিস্থাপিত হবে; লগইন থাকবে। AI মূল্যায়ন ও ব্লক পুনরায় নিশ্চিত করতে হবে।" to
-                "Accepts valid FIROZA backup JSON. Replaces current business data; keeps login accounts. Risk assessments and dealer blocks need fresh confirmation."
+            "FIROZA ব্যাকআপ ফাইল যাচাই করে বর্তমান ডাটা নিরাপদে প্রতিস্থাপন করে। রিস্টোরের আগে স্বয়ংক্রিয়ভাবে অটো-সেফটি ব্যাকআপ সংরক্ষিত হয়।" to
+                "Validates the FIROZA backup file and atomically restores all selected data. An automatic safety snapshot is saved before restoring."
             ),
         StrKey.resetWarning to (
-            "সব স্টক, বিক্রি, টাকা আদায়, জমা, প্রোডাক্ট ও রিটেলার মুছে যাবে। লগইন অ্যাকাউন্ট থাকবে। আগে বর্তমান ব্যাকআপ সংরক্ষণ করুন।" to
-                "Deletes all stock, sales, collections, deposits, products and retailers. Login accounts remain. Export a current backup first."
+            "রিসেট করার আগে স্বয়ংক্রিয়ভাবে বর্তমান অবস্থার অটো-সেফটি স্ন্যাপশট সংরক্ষণ করা হবে, যাতে প্রয়োজনে ১ ট্যাপে পূর্বের অবস্থায় ফিরতে পারেন।" to
+                "An automatic safety snapshot is saved right before reset so you can roll back in one tap if needed."
             ),
         StrKey.confirmText to ("নিশ্চিতকরণ লিখুন" to "Type confirmation"),
         StrKey.safetyBackup to (
-            "প্রথমে বর্তমান ব্যাকআপ এক্সপোর্ট করুন (৩০ মিনিটের মধ্যে)।" to
-                "Export a fresh backup first (within 30 minutes)."
+            "নিরাপত্তার জন্য রিস্টোর বা রিসেটের আগে স্বয়ংক্রিয়ভাবে ইন-অ্যাপ রোলব্যাক ব্যাকআপ তৈরি হয়।" to
+                "An internal rollback snapshot is automatically created before every restore or reset."
             ),
         StrKey.auditLog to ("পরিবর্তনের রেকর্ড" to "Change log"),
         StrKey.transactionControls to ("হিসাব সংশোধন" to "Account corrections"),
@@ -661,7 +697,52 @@ object I18nDict {
         StrKey.allTimeLabel to ("মোট" to "All Time"),
         StrKey.runRiskScan to ("ঝুঁকি স্ক্যান" to "Risk Scan"),
         StrKey.openFullApp to ("অ্যাপ খুলুন" to "Open App"),
-        StrKey.recentSuppliersLabel to ("সাম্প্রতিক সাপ্লায়ার" to "Recent suppliers")
+        StrKey.recentSuppliersLabel to ("সাম্প্রতিক সাপ্লায়ার" to "Recent suppliers"),
+        StrKey.salesman to ("সেলসম্যান / SR" to "Salesman / SR"),
+        StrKey.retailer to ("রিটেইলার / ডিলার / দোকান" to "Retailer / Dealer"),
+        StrKey.brand to ("মোবাইল ব্র্যান্ড" to "Mobile Brand"),
+        StrKey.allBrands to ("সব ব্র্যান্ড" to "All Brands"),
+        StrKey.selectBrand to ("ব্র্যান্ড বাছুন" to "Select Brand"),
+        StrKey.colorVariation to ("কালার ভেরিয়েশন" to "Color Variation"),
+        StrKey.allColors to ("সব কালার" to "All Colors"),
+        StrKey.selectColor to ("কালার বাছুন" to "Select Color"),
+        StrKey.ramStorage to ("র‍্যাম / স্টোরেজ" to "RAM / Storage"),
+        StrKey.modelName to ("মডেল / নাম" to "Model / Name"),
+        StrKey.selectSupplier to ("সাপ্লায়ার বাছুন" to "Select Supplier"),
+        StrKey.customValueHint to ("নিজে লিখুন অথবা তালিকা থেকে বাছুন" to "Select or type custom"),
+        StrKey.quickPurchase to ("নতুন ক্রয় / স্টক গ্রহণ" to "New Purchase / Receive Stock"),
+        StrKey.customer to ("কাস্টমার / রিটেইলার / ডিলার" to "Customer / Retailer"),
+        StrKey.quickPaySupplier to ("দ্রুত সাপ্লায়ার পরিশোধ" to "Quick Supplier Payment"),
+        StrKey.shareBackup to ("শেয়ার করুন" to "Share File"),
+        StrKey.backupPreview to ("ব্যাকআপ ফাইল প্রিভিউ" to "Backup File Preview"),
+        StrKey.integrityVerified to ("SHA-256 যাচাইকৃত ✓" to "SHA-256 Verified ✓"),
+        StrKey.integrityCorrupted to ("ফাইল ত্রুটিপূর্ণ / পরিবর্তিত ✕" to "Corrupted / Tampered ✕"),
+        StrKey.legacyBackup to ("পুরনো ভার্সন ব্যাকআপ" to "Legacy Backup Format"),
+        StrKey.restoreUsersOption to ("সেলসম্যান ও ইউজার অ্যাকাউন্ট (অ্যাক্সেসসহ)" to "Users & Salesman Accounts (with permissions)"),
+        StrKey.restoreSettingsOption to ("কোম্পানি প্রোফাইল ও ভাষা সেটিংস" to "Company Profile & Language Settings"),
+        StrKey.restoreRiskOption to ("ডিলার ব্লক ও ঝুঁকি বিশ্লেষণ" to "Dealer Blocks & Risk Assessments"),
+        StrKey.restoreAuditOption to ("অডিট লগ / পরিবর্তনের ইতিহাস" to "Audit Logs & Change History"),
+        StrKey.resetModeBusiness to ("ব্যবসায়িক ডাটা রিসেট" to "Business Data Reset"),
+        StrKey.resetModeFactory to ("৩৬০° ফ্যাক্টরি রিসেট" to "360° Factory Reset"),
+        StrKey.resetBusinessDesc to (
+            "সব প্রোডাক্ট, IMEI, রসিদ, বিক্রি, বাকি, জমা, সাপ্লায়ার হিসাব ও রিটেইলার মুছে যাবে। ইউজার অ্যাকাউন্ট ও কোম্পানি তথ্য থাকবে।" to
+                "Clears all products, IMEIs, receipts, sales, dues, deposits, supplier records & retailers. Keeps user accounts & company info."
+            ),
+        StrKey.resetFactoryDesc to (
+            "সব ব্যবসায়িক ডাটার পাশাপাশি সেলসম্যান অ্যাকাউন্ট, অডিট লগ এবং কোম্পানি প্রোফাইলও ডিফল্টে রিসেট হবে (বর্তমান মালিক সচল থাকবেন)।" to
+                "Clears all business data PLUS salesman accounts, audit logs, and resets company info to default (keeps current owner active)."
+            ),
+        StrKey.safetyRollbackTitle to ("অটো-সেফটি রোলব্যাক প্রস্তুত" to "Auto-Safety Rollback Available"),
+        StrKey.safetyRollbackDesc to (
+            "সর্বশেষ রিস্টোর বা রিসেটের আগের সম্পূর্ণ ডাটা নিরাপদে সংরক্ষিত আছে।" to
+                "A full snapshot captured right before your last restore or reset is stored safely."
+            ),
+        StrKey.rollbackNow to ("পূর্বের অবস্থায় ফিরুন" to "Rollback Now"),
+        StrKey.saveSafetyFile to ("সেফটি ফাইল সেভ করুন" to "Save Snapshot"),
+        StrKey.lastSavedBackup to ("সর্বশেষ এক্সপোর্ট" to "Last Exported"),
+        StrKey.liveDataOverview to ("বর্তমান ডাটাবেজ সারসংক্ষেপ" to "Live Database Overview"),
+        StrKey.confirmRestoreTitle to ("ব্যাকআপ রিস্টোর নিশ্চিত করুন" to "Confirm Backup Restore"),
+        StrKey.confirmResetTitle to ("ডাটা রিসেট নিশ্চিত করুন" to "Confirm Data Reset")
     )
 
     fun get(key: StrKey, lang: AppLang): String {

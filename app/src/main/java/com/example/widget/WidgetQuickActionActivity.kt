@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.FirozaApplication
 import com.example.R
@@ -66,6 +68,10 @@ import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
 import com.example.i18n.StrKey
 import com.example.i18n.str
+import com.example.ui.components.FirozaButtonShape
+import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.FirozaTheme
 import kotlinx.coroutines.launch
 
@@ -153,8 +159,8 @@ class WidgetQuickActionActivity : ComponentActivity() {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 6.dp,
-                            shadowElevation = 12.dp,
+                            tonalElevation = 4.dp,
+                            shadowElevation = 10.dp,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -170,26 +176,30 @@ class WidgetQuickActionActivity : ComponentActivity() {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Image(
                                         painter = painterResource(R.drawable.firoza_logo),
                                         contentDescription = null,
-                                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp))
+                                        modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp))
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = opTitle,
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         user?.let { u ->
                                             Text(
                                                 text = u.fullName,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -211,26 +221,27 @@ class WidgetQuickActionActivity : ComponentActivity() {
                                     }
                                 }
 
-                                HorizontalDivider()
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .verticalScroll(rememberScrollState())
                                         .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     if (!errorText.isNullOrBlank()) {
                                         Surface(
                                             color = MaterialTheme.colorScheme.errorContainer,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = FirozaFieldShape,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
                                                 text = errorText!!,
                                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                modifier = Modifier.padding(10.dp)
+                                                modifier = Modifier.padding(12.dp)
                                             )
                                         }
                                     }
@@ -424,6 +435,8 @@ private fun InlineWidgetSignInCard(
             onValueChange = { email = it; onError(null) },
             label = { Text(str(StrKey.email)) },
             singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth()
         )
@@ -432,29 +445,38 @@ private fun InlineWidgetSignInCard(
             onValueChange = { password = it; onError(null) },
             label = { Text(str(StrKey.password)) },
             singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = {
-                    email = FirozaRepository.DEMO_OWNER_EMAIL
-                    password = FirozaRepository.DEMO_OWNER_PASS
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(str(StrKey.quickSignInOwner))
+        FirozaResponsivePair(
+            spacing = 8.dp,
+            first = { mod ->
+                OutlinedButton(
+                    onClick = {
+                        email = FirozaRepository.DEMO_OWNER_EMAIL
+                        password = FirozaRepository.DEMO_OWNER_PASS
+                    },
+                    shape = FirozaButtonShape,
+                    modifier = mod.heightIn(min = 44.dp)
+                ) {
+                    Text(str(StrKey.quickSignInOwner), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            second = { mod ->
+                OutlinedButton(
+                    onClick = {
+                        email = FirozaRepository.DEMO_SALESMAN_EMAIL
+                        password = FirozaRepository.DEMO_SALESMAN_PASS
+                    },
+                    shape = FirozaButtonShape,
+                    modifier = mod.heightIn(min = 44.dp)
+                ) {
+                    Text(str(StrKey.quickSignInSalesman), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    email = FirozaRepository.DEMO_SALESMAN_EMAIL
-                    password = FirozaRepository.DEMO_SALESMAN_PASS
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(str(StrKey.quickSignInSalesman))
-            }
-        }
+        )
         Button(
             onClick = {
                 scope.launch {
@@ -471,7 +493,8 @@ private fun InlineWidgetSignInCard(
                 }
             },
             enabled = !busy && email.isNotBlank() && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth()
+            shape = FirozaButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text(str(StrKey.signIn))
         }
