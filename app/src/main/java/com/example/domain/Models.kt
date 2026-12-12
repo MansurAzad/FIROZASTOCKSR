@@ -1,0 +1,279 @@
+package com.example.domain
+
+import com.example.data.local.UserEntity
+
+data class BusinessInfo(
+    val name: String,
+    val address: String,
+    val phone: String
+) {
+    companion object {
+        val DEFAULT = BusinessInfo(
+            name = "FIROZA ENTERPRISE",
+            address = "KONABARI, GAZIPUR",
+            phone = "01817122232"
+        )
+    }
+}
+
+data class ActionPermissions(
+    val sales: Boolean = true,
+    val returns: Boolean = true,
+    val retailerManage: Boolean = true,
+    val collectPayment: Boolean = true
+)
+
+data class CurrentUser(
+    val id: String,
+    val email: String,
+    val fullName: String,
+    val phone: String?,
+    val role: String,
+    val active: Boolean,
+    val isAdmin: Boolean,
+    val permissions: ActionPermissions
+) {
+    companion object {
+        fun fromEntity(user: UserEntity): CurrentUser {
+            val isAdmin = user.active && user.role == "admin"
+            val perms = if (!user.active) {
+                ActionPermissions(false, false, false, false)
+            } else if (isAdmin) {
+                ActionPermissions(true, true, true, true)
+            } else {
+                ActionPermissions(
+                    sales = user.permSales,
+                    returns = user.permReturns,
+                    retailerManage = user.permRetailerManage,
+                    collectPayment = user.permCollectPayment
+                )
+            }
+            return CurrentUser(
+                id = user.id,
+                email = user.email,
+                fullName = user.fullName,
+                phone = user.phone,
+                role = user.role,
+                active = user.active,
+                isAdmin = isAdmin,
+                permissions = perms
+            )
+        }
+    }
+}
+
+data class OverdueRetailer(
+    val id: String,
+    val name: String,
+    val phone: String?,
+    val address: String?,
+    val salesmanName: String?,
+    val totalDue: Double,
+    val overdueAmount: Double,
+    val ageDays: Int
+)
+
+data class LowStockProduct(
+    val id: String,
+    val name: String,
+    val model: String?,
+    val qty: Int,
+    val lowStockThreshold: Int
+) {
+    fun isLow(): Boolean = lowStockThreshold > 0 && qty < lowStockThreshold
+}
+
+data class DashboardInsights(
+    val overdue: List<OverdueRetailer>,
+    val overdueTotal: Double,
+    val lowStock: List<LowStockProduct>,
+    val warehouseQty: Int?,
+    val warehouseValue: Double?,
+    val warehouseUnknownCostQty: Int?,
+    val todaySales: Double,
+    val monthSales: Double,
+    val salesTotal: Double,
+    val invoiceCount: Int,
+    val collected: Double,
+    val cashInHand: Double,
+    val deposited: Double,
+    val retailerDue: Double,
+    val heldQty: Int,
+    val heldValue: Double,
+    val heldUnknownCostQty: Int,
+    val knownGrossProfit: Double,
+    val unknownCostSoldQty: Int,
+    val returnedQty: Int,
+    val damagedQty: Int,
+    val retailerCount: Int,
+    val activeSalesmen: Int
+)
+
+data class SalesmanProductHolding(
+    val productId: String,
+    val name: String,
+    val isSmart: Boolean,
+    val issued: Int,
+    val sold: Int,
+    val returned: Int,
+    val damaged: Int,
+    val hand: Int,
+    val value: Double,
+    val unknownCostHand: Int,
+    val knownGrossProfit: Double
+)
+
+data class HandImei(
+    val imei: String,
+    val productId: String,
+    val status: String
+)
+
+data class SalesmanSummaryData(
+    val products: List<SalesmanProductHolding>,
+    val handImeis: List<HandImei>,
+    val salesTotal: Double,
+    val salesPaid: Double,
+    val collected: Double,
+    val cashInHand: Double,
+    val deposited: Double,
+    val retailerDue: Double,
+    val owesDealer: Double,
+    val owesDealerUnknownQty: Int,
+    val unknownCostSoldQty: Int
+)
+
+data class SalesmanDashboardRow(
+    val salesmanId: String,
+    val fullName: String,
+    val salesTotal: Double,
+    val deposited: Double,
+    val cashInHand: Double
+)
+
+data class ProductStockRow(
+    val id: String,
+    val name: String,
+    val model: String?,
+    val sellingPrice: Double,
+    val costPrice: Double?,
+    val isSmartphone: Boolean,
+    val stockQty: Int,
+    val lowStockThreshold: Int
+)
+
+data class CartLine(
+    val productId: String,
+    val name: String,
+    val isSmart: Boolean,
+    val qty: Int,
+    val unitPrice: Double,
+    val imeis: List<String>
+)
+
+data class ImeiCheckResult(
+    val ok: Boolean,
+    val message: String,
+    val productId: String? = null,
+    val productName: String? = null,
+    val sellingPrice: Double = 0.0
+)
+
+data class RetailerBalanceRow(
+    val id: String,
+    val name: String,
+    val phone: String?,
+    val address: String?,
+    val salesmanId: String,
+    val salesTotal: Double,
+    val paidTotal: Double,
+    val due: Double,
+    val blocked: Boolean
+)
+
+data class RetailerLedgerEntry(
+    val id: String,
+    val entryType: String, // "sale" | "payment"
+    val createdAt: Long,
+    val total: Double?,
+    val paid: Double?,
+    val amount: Double?,
+    val note: String?
+)
+
+data class ReceiptItemLine(
+    val name: String,
+    val qty: Int,
+    val unitPrice: Double,
+    val imeis: List<String>
+)
+
+data class SupplierBalanceRow(
+    val supplier: String,
+    val purchaseTotal: Double,
+    val paidTotal: Double,
+    val due: Double,
+    val periodPurchases: Double,
+    val periodPaid: Double,
+    val receiptCount: Int,
+    val paymentCount: Int
+)
+
+data class SupplierLedgerEntry(
+    val id: String,
+    val entryType: String, // "receipt" | "payment"
+    val createdAt: Long,
+    val supplier: String,
+    val reference: String?,
+    val productName: String?,
+    val quantity: Int?,
+    val unitCost: Double?,
+    val amount: Double,
+    val note: String?
+)
+
+data class DealerFacts(
+    val id: String,
+    val name: String,
+    val phone: String?,
+    val salesmanName: String?,
+    val invoiceCount: Int,
+    val salesTotal: Double,
+    val paidAtSale: Double,
+    val collected: Double,
+    val paymentCount: Int,
+    val lastPaymentAt: Long?,
+    val lastSaleAt: Long?,
+    val totalDue: Double,
+    val overdueAmount: Double,
+    val ageDays: Int,
+    val linkedReturnQty: Int,
+    val linkedReturnValue: Double,
+    val unattributedReturnCount: Int,
+    val blocked: Boolean
+)
+
+data class DealerRiskRow(
+    val facts: DealerFacts,
+    val score: Int?,
+    val reasonBn: String?,
+    val reasonEn: String?,
+    val actionBn: String?,
+    val actionEn: String?,
+    val assessedAt: Long?,
+    val stale: Boolean
+)
+
+data class BackupSummary(
+    val json: String,
+    val backupId: String,
+    val exportedAt: Long,
+    val counts: Map<String, Int>
+)
+
+sealed interface RecordUpdateValues {
+    data class ProductValues(val name: String, val model: String?, val sellingPrice: Double) : RecordUpdateValues
+    data class RetailerValues(val name: String, val phone: String?, val address: String?) : RecordUpdateValues
+    data class ProfileValues(val fullName: String, val phone: String?) : RecordUpdateValues
+    data class AmountNoteValues(val amount: Double, val note: String?) : RecordUpdateValues
+}

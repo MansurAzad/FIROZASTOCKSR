@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:name=".FirozaApplication"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.FirozaStock">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Widget 1: Daily Sales & Cash Overview -->
+        <receiver
+            android:name=".widget.DailySummaryWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_daily_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_info" />
+        </receiver>
+
+        <!-- Widget 2: Quick Actions & Barcode Scanner -->
+        <receiver
+            android:name=".widget.QuickOpsWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_quick_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_info" />
+        </receiver>
+
+        <!-- Widget 3: Retailer Dues & 30+ Day Overdue Collections -->
+        <receiver
+            android:name=".widget.RetailerDuesWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_dues_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_dues_info" />
+        </receiver>
+
+        <!-- Widget 4: Warehouse & Low Stock Alerts -->
+        <receiver
+            android:name=".widget.WarehouseStockWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_stock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_stock_info" />
+        </receiver>
+
+        <!-- Widget 5: Salesman Cash-in-Hand & Settlement -->
+        <receiver
+            android:name=".widget.SalesmanCashWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_salesman_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_salesman_info" />
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_width_wide">250dp</dimen>
+    <dimen name="widget_height_medium">110dp</dimen>
+    <dimen name="widget_height_tall">180dp</dimen>
+    <dimen name="widget_min_resize_width">180dp</dimen>
+    <dimen name="widget_min_resize_height">110dp</dimen>
+</resources>

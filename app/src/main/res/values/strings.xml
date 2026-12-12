@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Firoza Stock</string>
+
+    <string name="widget_daily_label">Firoza · আজকের হিসাব</string>
+    <string name="widget_daily_desc">আজকের বিক্রি, মাসের বিক্রি, হাতে নগদ ও দোকানের বাকি দেখুন।</string>
+
+    <string name="widget_quick_label">Firoza · দ্রুত কাজ ও স্ক্যান</string>
+    <string name="widget_quick_desc">হোম স্ক্রিন থেকেই IMEI বারকোড স্ক্যান, বিক্রি, মাল ইস্যু ও আদায় করুন।</string>
+
+    <string name="widget_dues_label">Firoza · বাকি ও ওভারডিউ</string>
+    <string name="widget_dues_desc">রিটেইলারদের মোট বাকি ও ৩০+ দিনের ওভারডিউ তালিকা এবং দ্রুত আদায়।</string>
+
+    <string name="widget_stock_label">Firoza · গুদাম ও কম স্টক</string>
+    <string name="widget_stock_desc">গুদামের মোট স্টক, কম স্টক সতর্কতা ও প্রোডাক্ট তালিকা।</string>
+
+    <string name="widget_salesman_label">Firoza · সেলসম্যান ক্যাশ</string>
+    <string name="widget_salesman_desc">সেলসম্যানের হাতে নগদ, হাতে থাকা মাল ও জমা-ফেরত হিসাব।</string>
+</resources>

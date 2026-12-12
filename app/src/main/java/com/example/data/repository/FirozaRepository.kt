@@ -1,0 +1,2610 @@
+package com.example.data.repository
+
+import androidx.room.withTransaction
+import com.example.data.local.AppPreferences
+import com.example.data.local.BusinessAuditEntity
+import com.example.data.local.BusinessExportEntity
+import com.example.data.local.DealerBlockEntity
+import com.example.data.local.DealerRiskAssessmentEntity
+import com.example.data.local.DepositEntity
+import com.example.data.local.FirozaDatabase
+import com.example.data.local.ImeiUnitEntity
+import com.example.data.local.ProductEntity
+import com.example.data.local.RetailerEntity
+import com.example.data.local.RetailerPaymentEntity
+import com.example.data.local.SaleEntity
+import com.example.data.local.StockMovementEntity
+import com.example.data.local.StockReceiptEntity
+import com.example.data.local.SupplierPaymentEntity
+import com.example.data.local.UserEntity
+import com.example.domain.ActionPermissions
+import com.example.domain.BackupSummary
+import com.example.domain.BusinessInfo
+import com.example.domain.CartLine
+import com.example.domain.CurrentUser
+import com.example.domain.DashboardInsights
+import com.example.domain.DealerFacts
+import com.example.domain.DealerRiskRow
+import com.example.domain.HandImei
+import com.example.domain.ImeiCheckResult
+import com.example.domain.LowStockProduct
+import com.example.domain.OverdueRetailer
+import com.example.domain.ProductStockRow
+import com.example.domain.ReceiptItemLine
+import com.example.domain.RecordUpdateValues
+import com.example.domain.RetailerBalanceRow
+import com.example.domain.RetailerLedgerEntry
+import com.example.domain.SalesmanDashboardRow
+import com.example.domain.SalesmanProductHolding
+import com.example.domain.SalesmanSummaryData
+import com.example.domain.SupplierBalanceRow
+import com.example.domain.SupplierLedgerEntry
+import com.example.i18n.AppLang
+import com.example.util.Formatters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class FirozaRepository(
+    private val db: FirozaDatabase,
+    private val prefs: AppPreferences
+) {
+    companion object {
+        const val RESET_PHRASE = "RESET FIROZA"
+        const val RESTORE_PHRASE = "RESTORE FIROZA"
+        const val DEMO_OWNER_EMAIL = "owner@firoza.com"
+        const val DEMO_OWNER_PASS = "FirozaOwner@2026"
+        const val DEMO_SALESMAN_EMAIL = "sr@firoza.com"
+        const val DEMO_SALESMAN_PASS = "FirozaSales@2026"
+
+        private val THIRTY_DAYS_MS = 30L * 24L * 60L * 60L * 1000L
+        private val THIRTY_MIN_MS = 30L * 60L * 1000L
+
+        fun hashPassword(raw: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(("firoza-salt-v1:" + raw).toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    val langFlow: Flow<AppLang> = prefs.langFlow
+    val businessInfoFlow: Flow<BusinessInfo> = prefs.businessInfoFlow
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val currentUserFlow: Flow<CurrentUser?> = prefs.currentUserIdFlow.flatMapLatest { uid ->
+        if (uid == null) flowOf(null)
+        else db.userDao().observeById(uid).map { entity -> entity?.let { CurrentUser.fromEntity(it) } }
+    }
+
+    val allUsersFlow: Flow<List<UserEntity>> = db.userDao().observeAll()
+    val allProductsFlow: Flow<List<ProductEntity>> = db.productDao().observeAll()
+    val allImeisFlow: Flow<List<ImeiUnitEntity>> = db.imeiUnitDao().observeAll()
+    val allRetailersFlow: Flow<List<RetailerEntity>> = db.retailerDao().observeAll()
+    val allSalesFlow: Flow<List<SaleEntity>> = db.saleDao().observeAll()
+    val allMovementsFlow: Flow<List<StockMovementEntity>> = db.stockMovementDao().observeAll()
+    val allRetailerPaymentsFlow: Flow<List<RetailerPaymentEntity>> = db.retailerPaymentDao().observeAll()
+    val allSupplierPaymentsFlow: Flow<List<SupplierPaymentEntity>> = db.supplierPaymentDao().observeAll()
+    val allStockReceiptsFlow: Flow<List<StockReceiptEntity>> = db.stockReceiptDao().observeAll()
+    val allDepositsFlow: Flow<List<DepositEntity>> = db.depositDao().observeAll()
+    val allBlocksFlow: Flow<List<DealerBlockEntity>> = db.dealerRiskDao().observeBlocks()
+    val allRiskAssessmentsFlow: Flow<List<DealerRiskAssessmentEntity>> = db.dealerRiskDao().observeAssessments()
+    val auditFlow: Flow<List<BusinessAuditEntity>> = db.auditAndExportDao().observeAudit()
+    val accessHistoryFlow: Flow<List<BusinessAuditEntity>> = db.auditAndExportDao().observeAccessHistory()
+
+    suspend fun ensureSeededAccounts() {
+        if (db.userDao().count() == 0) {
+            val now = System.currentTimeMillis()
+            db.userDao().insert(
+                UserEntity(
+                    id = UUID.randomUUID().toString(),
+                    email = DEMO_OWNER_EMAIL,
+                    passwordHash = hashPassword(DEMO_OWNER_PASS),
+                    fullName = "FIROZA ENTERPRISE Owner",
+                    phone = "01817122232",
+                    role = "admin",
+                    active = true,
+                    permSales = true,
+                    permReturns = true,
+                    permRetailerManage = true,
+                    permCollectPayment = true,
+                    createdAt = now
+                )
+            )
+            db.userDao().insert(
+                UserEntity(
+                    id = UUID.randomUUID().toString(),
+                    email = DEMO_SALESMAN_EMAIL,
+                    passwordHash = hashPassword(DEMO_SALESMAN_PASS),
+                    fullName = "Rahim Uddin",
+                    phone = "01711000001",
+                    role = "salesman",
+                    active = true,
+                    permSales = true,
+                    permReturns = true,
+                    permRetailerManage = true,
+                    permCollectPayment = true,
+                    createdAt = now + 1
+                )
+            )
+        }
+    }
+
+    suspend fun setLang(lang: AppLang) = prefs.setLang(lang)
+
+    suspend fun saveBusinessInfo(info: BusinessInfo) = prefs.saveBusinessInfo(info)
+
+    suspend fun signIn(email: String, password: String): CurrentUser {
+        ensureSeededAccounts()
+        val user = db.userDao().getByEmail(email.trim())
+            ?: throw IllegalArgumentException("Invalid email or password")
+        if (user.passwordHash != hashPassword(password)) {
+            throw IllegalArgumentException("Invalid email or password")
+        }
+        prefs.setCurrentUserId(user.id)
+        return CurrentUser.fromEntity(user)
+    }
+
+    suspend fun signOut() {
+        prefs.setCurrentUserId(null)
+    }
+
+    suspend fun updatePassword(userId: String, newPassword: String) {
+        if (newPassword.length < 12) {
+            throw IllegalArgumentException("Password must be at least 12 characters")
+        }
+        val user = db.userDao().getById(userId) ?: throw IllegalStateException("User not found")
+        db.userDao().update(user.copy(passwordHash = hashPassword(newPassword)))
+    }
+
+    suspend fun createSalesman(
+        actorId: String,
+        fullName: String,
+        phone: String?,
+        email: String,
+        password: String
+    ) {
+        val actor = requireActiveAdmin(actorId)
+        val cleanName = fullName.trim()
+        val cleanEmail = email.trim().lowercase()
+        if (cleanName.isEmpty() || cleanEmail.isEmpty()) {
+            throw IllegalArgumentException("Full name and email are required")
+        }
+        if (password.length < 12) {
+            throw IllegalArgumentException("Password must be at least 12 characters")
+        }
+        if (db.userDao().getByEmail(cleanEmail) != null) {
+            throw IllegalArgumentException("Email already exists")
+        }
+        val now = System.currentTimeMillis()
+        val newUser = UserEntity(
+            id = UUID.randomUUID().toString(),
+            email = cleanEmail,
+            passwordHash = hashPassword(password),
+            fullName = cleanName,
+            phone = phone?.trim()?.ifBlank { null },
+            role = "salesman",
+            active = true,
+            permSales = true,
+            permReturns = true,
+            permRetailerManage = true,
+            permCollectPayment = true,
+            createdAt = now
+        )
+        db.userDao().insert(newUser)
+        db.auditAndExportDao().insertAudit(
+            BusinessAuditEntity(
+                id = UUID.randomUUID().toString(),
+                actor = actor.id,
+                action = "create_salesman",
+                entity = "profiles",
+                entityId = newUser.id,
+                reason = "Owner provisioned salesman account",
+                beforeData = null,
+                afterData = JSONObject().put("full_name", cleanName).put("email", cleanEmail).toString(),
+                createdAt = now
+            )
+        )
+    }
+
+    suspend fun addProduct(
+        actorId: String,
+        name: String,
+        model: String?,
+        sellingPrice: Double,
+        isSmartphone: Boolean
+    ) {
+        requireActiveAdmin(actorId)
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || sellingPrice < 0) {
+            throw IllegalArgumentException("Valid product name and non-negative price required")
+        }
+        db.productDao().insert(
+            ProductEntity(
+                id = UUID.randomUUID().toString(),
+                name = cleanName,
+                model = model?.trim()?.ifBlank { null },
+                sellingPrice = sellingPrice,
+                costPrice = null,
+                isSmartphone = isSmartphone,
+                stockQty = 0,
+                lowStockThreshold = 0,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun updateLowStockThreshold(actorId: String, productId: String, threshold: Int) {
+        requireActiveAdmin(actorId)
+        if (threshold < 0) throw IllegalArgumentException("Threshold must be >= 0")
+        val p = db.productDao().getById(productId) ?: throw IllegalArgumentException("Product not found")
+        db.productDao().update(p.copy(lowStockThreshold = threshold))
+    }
+
+    suspend fun receiveStock(
+        actorId: String,
+        productId: String,
+        imeis: List<String>,
+        quantity: Int,
+        supplier: String,
+        purchaseReference: String,
+        batchReference: String?,
+        unitCost: Double,
+        receivedOn: String,
+        note: String?
+    ) {
+        val actor = requireActiveAdmin(actorId)
+        val cleanSupplier = supplier.trim()
+        val cleanPurchaseRef = purchaseReference.trim()
+        if (cleanSupplier.isEmpty() || cleanPurchaseRef.isEmpty() || quantity <= 0 || unitCost < 0 || receivedOn.isBlank()) {
+            throw IllegalArgumentException("Supplier, purchase reference, positive quantity, non-negative unit cost, and receiving date are required")
+        }
+
+        db.withTransaction {
+            val product = db.productDao().getById(productId)
+                ?: throw IllegalArgumentException("Product not found")
+
+            val cleanImeis = imeis.map { it.trim() }.filter { it.isNotEmpty() }
+            if (product.isSmartphone) {
+                if (cleanImeis.size != quantity) {
+                    throw IllegalArgumentException("Smartphone quantity must match the IMEI list")
+                }
+                if (cleanImeis.toSet().size != cleanImeis.size) {
+                    throw IllegalArgumentException("Duplicate IMEI in receipt")
+                }
+                for (im in cleanImeis) {
+                    if (!Formatters.isValidImeiFormat(im)) {
+                        throw IllegalArgumentException("Invalid IMEI checksum: $im")
+                    }
+                    if (db.imeiUnitDao().getByImei(im) != null) {
+                        throw IllegalArgumentException("IMEI already registered: $im")
+                    }
+                }
+            } else if (cleanImeis.isNotEmpty()) {
+                throw IllegalArgumentException("Button-phone receipt must not include IMEIs")
+            }
+
+            val nextOrder = db.stockReceiptDao().maxOrder() + 1L
+            val now = System.currentTimeMillis()
+            val receiptId = UUID.randomUUID().toString()
+            val receipt = StockReceiptEntity(
+                id = receiptId,
+                receiptOrder = nextOrder,
+                productId = productId,
+                supplier = cleanSupplier,
+                purchaseReference = cleanPurchaseRef,
+                batchReference = batchReference?.trim()?.ifBlank { null },
+                quantityReceived = quantity,
+                quantityRemaining = quantity,
+                unitCost = unitCost,
+                receivedOn = receivedOn.trim(),
+                note = note?.trim()?.ifBlank { null },
+                createdBy = actor.id,
+                createdAt = now
+            )
+            db.stockReceiptDao().insert(receipt)
+
+            if (product.isSmartphone) {
+                val receivedAtMillis = Formatters.parseLocalDateStartMillis(receivedOn) ?: now
+                val units = cleanImeis.map { im ->
+                    ImeiUnitEntity(
+                        id = UUID.randomUUID().toString(),
+                        imei = im,
+                        productId = productId,
+                        receiptId = receiptId,
+                        status = "in_stock",
+                        salesmanId = null,
+                        retailerId = null,
+                        createdAt = receivedAtMillis
+                    )
+                }
+                db.imeiUnitDao().insertAll(units)
+                db.productDao().update(product.copy(costPrice = unitCost))
+            } else {
+                db.productDao().update(
+                    product.copy(
+                        stockQty = product.stockQty + quantity,
+                        costPrice = unitCost
+                    )
+                )
+            }
+
+            db.auditAndExportDao().insertAudit(
+                BusinessAuditEntity(
+                    id = UUID.randomUUID().toString(),
+                    actor = actor.id,
+                    action = "stock_receive",
+                    entity = "stock_receipts",
+                    entityId = receiptId,
+                    reason = note?.trim()?.ifBlank { null } ?: "Stock receipt",
+                    beforeData = null,
+                    afterData = JSONObject()
+                        .put("product_id", productId)
+                        .put("supplier", cleanSupplier)
+                        .put("quantity", quantity)
+                        .put("unit_cost", unitCost)
+                        .toString(),
+                    createdAt = now
+                )
+            )
+        }
+    }
+
+    suspend fun getProductReceipts(productId: String): List<StockReceiptEntity> =
+        db.stockReceiptDao().getForProduct(productId)
+
+    suspend fun checkImei(imei: String, mode: String, salesmanId: String): ImeiCheckResult {
+        val clean = Formatters.extractImei(imei)
+        if (!Formatters.isValidImeiFormat(clean)) {
+            return ImeiCheckResult(ok = false, message = "Invalid 15-digit IMEI")
+        }
+        val unit = db.imeiUnitDao().getByImei(clean)
+        if (mode == "receive") {
+            return if (unit != null) {
+                ImeiCheckResult(ok = false, message = "IMEI already exists (${unit.status})")
+            } else {
+                ImeiCheckResult(ok = true, message = clean, productId = "receive", productName = clean, sellingPrice = 0.0)
+            }
+        }
+        if (unit == null) {
+            return ImeiCheckResult(ok = false, message = "IMEI not found in inventory")
+        }
+        val product = db.productDao().getById(unit.productId)
+            ?: return ImeiCheckResult(ok = false, message = "Product missing")
+
+        return when (mode) {
+            "issue" -> {
+                if (unit.status != "in_stock") {
+                    ImeiCheckResult(ok = false, message = "Status: ${unit.status}")
+                } else {
+                    ImeiCheckResult(true, product.name, product.id, product.name, product.sellingPrice)
+                }
+            }
+            "sale", "return" -> {
+                if (unit.status != "with_salesman" || unit.salesmanId != salesmanId) {
+                    ImeiCheckResult(ok = false, message = "IMEI not held by this salesman")
+                } else {
+                    ImeiCheckResult(true, product.name, product.id, product.name, product.sellingPrice)
+                }
+            }
+            else -> ImeiCheckResult(ok = false, message = "Unsupported scan mode")
+        }
+    }
+
+    suspend fun issueStock(actorId: String, salesmanId: String, cart: List<CartLine>) {
+        requireActiveAdmin(actorId)
+        if (cart.isEmpty()) throw IllegalArgumentException("At least one issue item is required")
+        val salesman = db.userDao().getById(salesmanId)
+            ?: throw IllegalArgumentException("Salesman not found")
+        if (!salesman.active || salesman.role != "salesman") {
+            throw IllegalArgumentException("Active salesman not found")
+        }
+
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            for (line in cart) {
+                val product = db.productDao().getById(line.productId)
+                    ?: throw IllegalArgumentException("Product not found")
+                if (product.isSmartphone) {
+                    if (line.imeis.isEmpty()) throw IllegalArgumentException("Smartphone issue requires IMEIs")
+                    for (im in line.imeis) {
+                        val unit = db.imeiUnitDao().getByImei(im)
+                        if (unit == null || unit.productId != product.id || unit.status != "in_stock" || unit.receiptId == null) {
+                            throw IllegalArgumentException("IMEI $im not available")
+                        }
+                        val receipt = db.stockReceiptDao().getById(unit.receiptId)
+                            ?: throw IllegalArgumentException("Receipt missing for IMEI $im")
+                        if (receipt.quantityRemaining <= 0) {
+                            throw IllegalArgumentException("Receipt balance is inconsistent for $im")
+                        }
+                        db.imeiUnitDao().update(unit.copy(status = "with_salesman", salesmanId = salesmanId))
+                        db.stockReceiptDao().update(receipt.copy(quantityRemaining = receipt.quantityRemaining - 1))
+                        db.stockMovementDao().insert(
+                            StockMovementEntity(
+                                id = UUID.randomUUID().toString(),
+                                salesmanId = salesmanId,
+                                productId = product.id,
+                                kind = "issue",
+                                qty = 1,
+                                unitPrice = product.sellingPrice,
+                                unitCost = receipt.unitCost,
+                                receiptId = receipt.id,
+                                imei = im,
+                                saleId = null,
+                                retailerId = null,
+                                createdAt = now
+                            )
+                        )
+                    }
+                } else {
+                    if (line.qty <= 0) throw IllegalArgumentException("Quantity must be positive")
+                    if (product.stockQty < line.qty) {
+                        throw IllegalArgumentException("Not enough stock for ${product.name}")
+                    }
+                    var remaining = line.qty
+                    val lots = db.stockReceiptDao().getAvailableFifo(product.id)
+                    for (lot in lots) {
+                        if (remaining == 0) break
+                        val takeQty = min(remaining, lot.quantityRemaining)
+                        db.stockReceiptDao().update(lot.copy(quantityRemaining = lot.quantityRemaining - takeQty))
+                        db.stockMovementDao().insert(
+                            StockMovementEntity(
+                                id = UUID.randomUUID().toString(),
+                                salesmanId = salesmanId,
+                                productId = product.id,
+                                kind = "issue",
+                                qty = takeQty,
+                                unitPrice = product.sellingPrice,
+                                unitCost = lot.unitCost,
+                                receiptId = lot.id,
+                                imei = null,
+                                saleId = null,
+                                retailerId = null,
+                                createdAt = now
+                            )
+                        )
+                        remaining -= takeQty
+                    }
+                    if (remaining != 0) {
+                        throw IllegalArgumentException("Receipt balances do not cover ${product.name}")
+                    }
+                    db.productDao().update(product.copy(stockQty = product.stockQty - line.qty))
+                }
+            }
+        }
+    }
+
+    suspend fun recordSale(
+        actorId: String,
+        retailerId: String,
+        cart: List<CartLine>,
+        paid: Double,
+        onBehalfOfSalesmanId: String? = null
+    ): String {
+        val actor = requireActiveUser(actorId)
+        if (!actor.active || (actor.role != "admin" && !actor.permSales)) {
+            throw IllegalStateException("Sales permission denied")
+        }
+        if (paid < 0) throw IllegalArgumentException("Paid amount cannot be negative")
+        if (cart.isEmpty()) throw IllegalArgumentException("At least one sale item is required")
+
+        val effectiveSalesmanId = if (actor.role == "admin" && !onBehalfOfSalesmanId.isNullOrBlank()) {
+            val sm = db.userDao().getById(onBehalfOfSalesmanId)
+                ?: throw IllegalArgumentException("Salesman not found")
+            if (!sm.active) throw IllegalStateException("Selected salesman is inactive")
+            sm.id
+        } else {
+            actor.id
+        }
+
+        return db.withTransaction {
+            val retailer = db.retailerDao().getById(retailerId)
+                ?: throw IllegalArgumentException("Retailer not found")
+            if (actor.role != "admin" && retailer.salesmanId != actor.id) {
+                throw IllegalStateException("Retailer not yours")
+            }
+            val block = db.dealerRiskDao().getBlock(retailerId)
+            if (block?.blocked == true) {
+                throw IllegalStateException("Dealer blocked by owner. New sales are not allowed; payments remain available.")
+            }
+
+            val now = System.currentTimeMillis()
+            val saleId = UUID.randomUUID().toString()
+            var saleTotal = 0.0
+
+            for (line in cart) {
+                val product = db.productDao().getById(line.productId)
+                    ?: throw IllegalArgumentException("Product not found")
+                val price = line.unitPrice
+                if (price < 0) throw IllegalArgumentException("Unit price cannot be negative")
+
+                if (product.isSmartphone) {
+                    if (line.imeis.isEmpty()) throw IllegalArgumentException("Smartphone sale requires valid IMEIs")
+                    for (im in line.imeis) {
+                        val unit = db.imeiUnitDao().getByImei(im)
+                        if (unit == null || unit.productId != product.id || unit.status != "with_salesman" || unit.salesmanId != effectiveSalesmanId) {
+                            throw IllegalArgumentException("IMEI $im not with salesman")
+                        }
+                        val receipt = unit.receiptId?.let { db.stockReceiptDao().getById(it) }
+                        db.imeiUnitDao().update(unit.copy(status = "sold", retailerId = retailerId))
+                        db.stockMovementDao().insert(
+                            StockMovementEntity(
+                                id = UUID.randomUUID().toString(),
+                                salesmanId = effectiveSalesmanId,
+                                productId = product.id,
+                                kind = "sale",
+                                qty = 1,
+                                unitPrice = price,
+                                unitCost = receipt?.unitCost,
+                                receiptId = receipt?.id,
+                                imei = im,
+                                saleId = saleId,
+                                retailerId = retailerId,
+                                createdAt = now
+                            )
+                        )
+                        saleTotal += price
+                    }
+                } else {
+                    if (line.qty <= 0) throw IllegalArgumentException("Quantity must be positive")
+                    val heldLots = getSalesmanHeldLotsFifo(effectiveSalesmanId, product.id)
+                    val totalHeld = heldLots.sumOf { it.heldQty }
+                    if (totalHeld < line.qty) {
+                        throw IllegalArgumentException("Not enough ${product.name} in hand")
+                    }
+                    var remaining = line.qty
+                    for (lot in heldLots) {
+                        if (remaining == 0) break
+                        val takeQty = min(remaining, lot.heldQty)
+                        db.stockMovementDao().insert(
+                            StockMovementEntity(
+                                id = UUID.randomUUID().toString(),
+                                salesmanId = effectiveSalesmanId,
+                                productId = product.id,
+                                kind = "sale",
+                                qty = takeQty,
+                                unitPrice = price,
+                                unitCost = lot.unitCost,
+                                receiptId = lot.receiptId,
+                                imei = null,
+                                saleId = saleId,
+                                retailerId = retailerId,
+                                createdAt = now
+                            )
+                        )
+                        remaining -= takeQty
+                        saleTotal += price * takeQty
+                    }
+                }
+            }
+
+            if (paid > saleTotal) throw IllegalArgumentException("Paid more than total")
+            db.saleDao().insert(
+                SaleEntity(
+                    id = saleId,
+                    salesmanId = effectiveSalesmanId,
+                    retailerId = retailerId,
+                    total = saleTotal,
+                    paid = paid,
+                    createdAt = now
+                )
+            )
+            saleId
+        }
+    }
+
+    suspend fun returnStock(
+        actorId: String,
+        salesmanId: String,
+        cart: List<CartLine>,
+        damaged: Boolean
+    ) {
+        val actor = requireActiveUser(actorId)
+        if (actor.role != "admin" && actor.id != salesmanId) {
+            throw IllegalStateException("Forbidden")
+        }
+        if (actor.role != "admin" && !actor.permReturns) {
+            throw IllegalStateException("Returns permission denied")
+        }
+        if (cart.isEmpty()) throw IllegalArgumentException("At least one return item is required")
+
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            val kind = if (damaged) "damage" else "return"
+            for (line in cart) {
+                val product = db.productDao().getById(line.productId)
+                    ?: throw IllegalArgumentException("Product not found")
+                if (product.isSmartphone) {
+                    if (line.imeis.isEmpty()) throw IllegalArgumentException("Smartphone return requires valid IMEIs")
+                    for (im in line.imeis) {
+                        val unit = db.imeiUnitDao().getByImei(im)
+                        if (unit == null || unit.productId != product.id || unit.status != "with_salesman" || unit.salesmanId != salesmanId) {
+                            throw IllegalArgumentException("IMEI $im not with this salesman")
+                        }
+                        val receipt = unit.receiptId?.let { db.stockReceiptDao().getById(it) }
+                        db.imeiUnitDao().update(
+                            unit.copy(
+                                status = if (damaged) "damaged" else "in_stock",
+                                salesmanId = null
+                            )
+                        )
+                        if (!damaged && receipt != null) {
+                            if (receipt.quantityRemaining >= receipt.quantityReceived) {
+                                throw IllegalStateException("IMEI receipt stock is inconsistent")
+                            }
+                            db.stockReceiptDao().update(
+                                receipt.copy(quantityRemaining = receipt.quantityRemaining + 1)
+                            )
+                        }
+                        db.stockMovementDao().insert(
+                            StockMovementEntity(
+                                id = UUID.randomUUID().toString(),
+                                salesmanId = salesmanId,
+                                productId = product.id,
+                                kind = kind,
+                                qty = 1,
+                                unitPrice = product.sellingPrice,
+                                unitCost = receipt?.unitCost,
+                                receiptId = receipt?.id,
+                                imei = im,
+                                saleId = null,
+                                retailerId = null,
+                                createdAt = now
+                            )
+                        )
+                    }
+                } else {
+                    if (line.qty <= 0) throw IllegalArgumentException("Quantity must be positive")
+                    val heldLots = getSalesmanHeldLotsFifo(salesmanId, product.id).reversed()
+                    val totalHeld = heldLots.sumOf { it.heldQty }
+                    if (totalHeld < line.qty) {
+                        throw IllegalArgumentException("Return more than held for ${product.name}")
+                    }
+                    var remaining = line.qty
+                    for (lot in heldLots) {
+                        if (remaining == 0) break
+                        val takeQty = min(remaining, lot.heldQty)
+                        db.stockMovementDao().insert(
+                            StockMovementEntity(
+                                id = UUID.randomUUID().toString(),
+                                salesmanId = salesmanId,
+                                productId = product.id,
+                                kind = kind,
+                                qty = takeQty,
+                                unitPrice = product.sellingPrice,
+                                unitCost = lot.unitCost,
+                                receiptId = lot.receiptId,
+                                imei = null,
+                                saleId = null,
+                                retailerId = null,
+                                createdAt = now
+                            )
+                        )
+                        if (!damaged) {
+                            val receipt = db.stockReceiptDao().getById(lot.receiptId)
+                                ?: throw IllegalStateException("Receipt missing")
+                            if (receipt.quantityRemaining + takeQty > receipt.quantityReceived) {
+                                throw IllegalStateException("Receipt stock is inconsistent")
+                            }
+                            db.stockReceiptDao().update(
+                                receipt.copy(quantityRemaining = receipt.quantityRemaining + takeQty)
+                            )
+                        }
+                        remaining -= takeQty
+                    }
+                    if (!damaged) {
+                        db.productDao().update(product.copy(stockQty = product.stockQty + line.qty))
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun addRetailer(
+        actorId: String,
+        name: String,
+        phone: String?,
+        address: String?,
+        salesmanId: String
+    ) {
+        val actor = requireActiveUser(actorId)
+        if (actor.role != "admin" && !actor.permRetailerManage) {
+            throw IllegalStateException("Retailer management permission denied")
+        }
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) throw IllegalArgumentException("Retailer name is required")
+        val targetSalesman = if (actor.role == "admin") salesmanId else actor.id
+        db.retailerDao().insert(
+            RetailerEntity(
+                id = UUID.randomUUID().toString(),
+                name = cleanName,
+                phone = phone?.trim()?.ifBlank { null },
+                address = address?.trim()?.ifBlank { null },
+                salesmanId = targetSalesman,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun collectRetailerPayment(
+        actorId: String,
+        retailerId: String,
+        amount: Double,
+        note: String?
+    ): RetailerPaymentEntity {
+        val actor = requireActiveUser(actorId)
+        if (actor.role != "admin" && !actor.permCollectPayment) {
+            throw IllegalStateException("Collection permission denied")
+        }
+        if (amount <= 0) throw IllegalArgumentException("Positive payment amount required")
+
+        return db.withTransaction {
+            val retailer = db.retailerDao().getById(retailerId)
+                ?: throw IllegalArgumentException("Retailer not found")
+            if (actor.role != "admin" && retailer.salesmanId != actor.id) {
+                throw IllegalStateException("Retailer not yours")
+            }
+            val sales = db.saleDao().getByRetailer(retailerId)
+            val payments = db.retailerPaymentDao().getByRetailer(retailerId)
+            val due = sales.sumOf { it.total - it.paid } - payments.sumOf { it.amount }
+            if (amount > due + 0.005) {
+                throw IllegalArgumentException("Payment exceeds retailer due")
+            }
+            val payment = RetailerPaymentEntity(
+                id = UUID.randomUUID().toString(),
+                retailerId = retailerId,
+                salesmanId = actor.id,
+                amount = amount,
+                note = note?.trim()?.ifBlank { null },
+                createdAt = System.currentTimeMillis()
+            )
+            db.retailerPaymentDao().insert(payment)
+            payment
+        }
+    }
+
+    suspend fun recordDeposit(
+        actorId: String,
+        salesmanId: String,
+        amount: Double,
+        note: String?
+    ): DepositEntity {
+        val actor = requireActiveAdmin(actorId)
+        if (amount <= 0) throw IllegalArgumentException("Positive deposit amount required")
+        val deposit = DepositEntity(
+            id = UUID.randomUUID().toString(),
+            salesmanId = salesmanId,
+            amount = amount,
+            note = note?.trim()?.ifBlank { null },
+            receivedBy = actor.id,
+            createdAt = System.currentTimeMillis()
+        )
+        db.depositDao().insert(deposit)
+        return deposit
+    }
+
+    suspend fun recordSupplierPayment(
+        actorId: String,
+        supplier: String,
+        amount: Double,
+        note: String?
+    ): SupplierPaymentEntity {
+        val actor = requireActiveAdmin(actorId)
+        val cleanSupplier = supplier.trim()
+        if (cleanSupplier.isEmpty() || amount <= 0) {
+            throw IllegalArgumentException("Supplier and positive payment amount required")
+        }
+        return db.withTransaction {
+            val receipts = db.stockReceiptDao().getAll()
+                .filter { it.supplier.trim().equals(cleanSupplier, ignoreCase = true) && it.unitCost != null }
+            val payments = db.supplierPaymentDao().getAll()
+                .filter { it.supplier.trim().equals(cleanSupplier, ignoreCase = true) }
+            val due = receipts.sumOf { it.quantityReceived * (it.unitCost ?: 0.0) } - payments.sumOf { it.amount }
+            if (amount > due + 0.005) {
+                throw IllegalArgumentException("Payment exceeds supplier due")
+            }
+            val payment = SupplierPaymentEntity(
+                id = UUID.randomUUID().toString(),
+                supplier = cleanSupplier,
+                amount = amount,
+                note = note?.trim()?.ifBlank { null },
+                receivedBy = actor.id,
+                createdAt = System.currentTimeMillis()
+            )
+            db.supplierPaymentDao().insert(payment)
+            payment
+        }
+    }
+
+    suspend fun getSaleReceiptItems(saleId: String): List<ReceiptItemLine> {
+        val movements = db.stockMovementDao().getBySaleId(saleId)
+        val products = db.productDao().getAll().associateBy { it.id }
+        val grouped = linkedMapOf<Pair<String, Double>, MutableList<StockMovementEntity>>()
+        for (m in movements) {
+            val key = m.productId to m.unitPrice
+            grouped.getOrPut(key) { mutableListOf() }.add(m)
+        }
+        return grouped.map { (key, list) ->
+            val pName = products[key.first]?.name ?: ""
+            ReceiptItemLine(
+                name = pName,
+                qty = list.sumOf { it.qty },
+                unitPrice = key.second,
+                imeis = list.mapNotNull { it.imei }
+            )
+        }
+    }
+
+    fun observeProductStockRows(): Flow<List<ProductStockRow>> {
+        return combine(allProductsFlow, allImeisFlow) { products, imeis ->
+            val inStockCounts = imeis.filter { it.status == "in_stock" }.groupingBy { it.productId }.eachCount()
+            products.map { p ->
+                ProductStockRow(
+                    id = p.id,
+                    name = p.name,
+                    model = p.model,
+                    sellingPrice = p.sellingPrice,
+                    costPrice = p.costPrice,
+                    isSmartphone = p.isSmartphone,
+                    stockQty = if (p.isSmartphone) (inStockCounts[p.id] ?: 0) else p.stockQty,
+                    lowStockThreshold = p.lowStockThreshold
+                )
+            }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeDashboardInsights(user: CurrentUser): Flow<DashboardInsights> {
+        return combine(
+            allProductsFlow,
+            allImeisFlow,
+            allStockReceiptsFlow,
+            allMovementsFlow,
+            allSalesFlow,
+            allRetailerPaymentsFlow,
+            allDepositsFlow,
+            allRetailersFlow,
+            allUsersFlow
+        ) { args ->
+            @Suppress("UNCHECKED_CAST")
+            val products = args[0] as List<ProductEntity>
+            @Suppress("UNCHECKED_CAST")
+            val imeis = args[1] as List<ImeiUnitEntity>
+            @Suppress("UNCHECKED_CAST")
+            val receipts = args[2] as List<StockReceiptEntity>
+            @Suppress("UNCHECKED_CAST")
+            val movements = args[3] as List<StockMovementEntity>
+            @Suppress("UNCHECKED_CAST")
+            val sales = args[4] as List<SaleEntity>
+            @Suppress("UNCHECKED_CAST")
+            val payments = args[5] as List<RetailerPaymentEntity>
+            @Suppress("UNCHECKED_CAST")
+            val deposits = args[6] as List<DepositEntity>
+            @Suppress("UNCHECKED_CAST")
+            val retailers = args[7] as List<RetailerEntity>
+            @Suppress("UNCHECKED_CAST")
+            val users = args[8] as List<UserEntity>
+
+            val userById = users.associateBy { it.id }
+            val scopedRetailers = if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
+            val scopedSales = if (user.isAdmin) sales else sales.filter { it.salesmanId == user.id }
+            val scopedPayments = if (user.isAdmin) payments else payments.filter { it.salesmanId == user.id }
+            val scopedDeposits = if (user.isAdmin) deposits else deposits.filter { it.salesmanId == user.id }
+            val scopedMovements = if (user.isAdmin) movements else movements.filter { it.salesmanId == user.id }
+
+            val now = System.currentTimeMillis()
+            val overdue = computeOverdueRetailers(scopedRetailers, scopedSales, scopedPayments, userById, now)
+            val overdueTotal = overdue.sumOf { it.overdueAmount }
+
+            val inStockCounts = imeis.filter { it.status == "in_stock" }.groupingBy { it.productId }.eachCount()
+            val stockRows = products.map { p ->
+                val q = if (p.isSmartphone) (inStockCounts[p.id] ?: 0) else p.stockQty
+                LowStockProduct(p.id, p.name, p.model, q, p.lowStockThreshold)
+            }
+            val lowStock = if (user.isAdmin) {
+                stockRows.filter { it.isLow() }.sortedWith(compareBy({ it.qty }, { it.name }))
+            } else emptyList()
+
+            val warehouseQty = if (user.isAdmin) stockRows.sumOf { it.qty } else null
+            val warehouseValue = if (user.isAdmin) {
+                receipts.filter { it.unitCost != null }.sumOf { it.quantityRemaining * (it.unitCost ?: 0.0) }
+            } else null
+            val warehouseUnknownCostQty = if (user.isAdmin) {
+                receipts.filter { it.unitCost == null }.sumOf { it.quantityRemaining }
+            } else null
+
+            val todayDhaka = LocalDate.now(Formatters.DHAKA_ZONE)
+            val todaySales = scopedSales.filter {
+                Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate() == todayDhaka
+            }.sumOf { it.total }
+            val monthSales = scopedSales.filter {
+                val d = Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate()
+                d.year == todayDhaka.year && d.month == todayDhaka.month
+            }.sumOf { it.total }
+
+            val salesTotal = scopedSales.sumOf { it.total }
+            val salesPaid = scopedSales.sumOf { it.paid }
+            val paymentSum = scopedPayments.sumOf { it.amount }
+            val depositedSum = scopedDeposits.sumOf { it.amount }
+
+            var heldQty = 0
+            var heldValue = 0.0
+            var heldUnknownQty = 0
+            var knownGrossProfit = 0.0
+            var unknownSoldQty = 0
+            var returnedQty = 0
+            var damagedQty = 0
+
+            for (m in scopedMovements) {
+                val sign = if (m.kind == "issue") 1 else -1
+                heldQty += sign * m.qty
+                if (m.unitCost != null) {
+                    heldValue += sign * m.qty * m.unitCost
+                } else {
+                    heldUnknownQty += sign * m.qty
+                }
+                if (m.kind == "sale") {
+                    if (m.unitCost != null) knownGrossProfit += m.qty * (m.unitPrice - m.unitCost)
+                    else unknownSoldQty += m.qty
+                } else if (m.kind == "return") {
+                    returnedQty += m.qty
+                } else if (m.kind == "damage") {
+                    damagedQty += m.qty
+                }
+            }
+
+            DashboardInsights(
+                overdue = overdue,
+                overdueTotal = overdueTotal,
+                lowStock = lowStock,
+                warehouseQty = warehouseQty,
+                warehouseValue = warehouseValue,
+                warehouseUnknownCostQty = warehouseUnknownCostQty,
+                todaySales = todaySales,
+                monthSales = monthSales,
+                salesTotal = salesTotal,
+                invoiceCount = scopedSales.size,
+                collected = salesPaid + paymentSum,
+                cashInHand = salesPaid + paymentSum - depositedSum,
+                deposited = depositedSum,
+                retailerDue = salesTotal - salesPaid - paymentSum,
+                heldQty = heldQty,
+                heldValue = heldValue,
+                heldUnknownCostQty = heldUnknownQty,
+                knownGrossProfit = knownGrossProfit,
+                unknownCostSoldQty = unknownSoldQty,
+                returnedQty = returnedQty,
+                damagedQty = damagedQty,
+                retailerCount = scopedRetailers.size,
+                activeSalesmen = users.count { it.role == "salesman" && it.active }
+            )
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeSalesmanDashboardRows(): Flow<List<SalesmanDashboardRow>> {
+        return combine(allUsersFlow, allSalesFlow, allRetailerPaymentsFlow, allDepositsFlow) { users, sales, payments, deposits ->
+            users.filter { it.role == "salesman" }.map { s ->
+                val sSales = sales.filter { it.salesmanId == s.id }
+                val sPay = payments.filter { it.salesmanId == s.id }
+                val sDep = deposits.filter { it.salesmanId == s.id }
+                val salesTotal = sSales.sumOf { it.total }
+                val paidAtSale = sSales.sumOf { it.paid }
+                val collected = sPay.sumOf { it.amount }
+                val deposited = sDep.sumOf { it.amount }
+                SalesmanDashboardRow(
+                    salesmanId = s.id,
+                    fullName = s.fullName,
+                    salesTotal = salesTotal,
+                    deposited = deposited,
+                    cashInHand = paidAtSale + collected - deposited
+                )
+            }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeSalesmanSummary(salesmanId: String): Flow<SalesmanSummaryData> {
+        return combine(
+            allProductsFlow,
+            allMovementsFlow,
+            allImeisFlow,
+            allSalesFlow,
+            allRetailerPaymentsFlow,
+            allDepositsFlow
+        ) { args ->
+            @Suppress("UNCHECKED_CAST")
+            val products = (args[0] as List<ProductEntity>).associateBy { it.id }
+            @Suppress("UNCHECKED_CAST")
+            val movements = (args[1] as List<StockMovementEntity>).filter { it.salesmanId == salesmanId }
+            @Suppress("UNCHECKED_CAST")
+            val imeis = (args[2] as List<ImeiUnitEntity>).filter { it.salesmanId == salesmanId && it.status == "with_salesman" }
+            @Suppress("UNCHECKED_CAST")
+            val sales = (args[3] as List<SaleEntity>).filter { it.salesmanId == salesmanId }
+            @Suppress("UNCHECKED_CAST")
+            val payments = (args[4] as List<RetailerPaymentEntity>).filter { it.salesmanId == salesmanId }
+            @Suppress("UNCHECKED_CAST")
+            val deposits = (args[5] as List<DepositEntity>).filter { it.salesmanId == salesmanId }
+
+            val byProduct = movements.groupBy { it.productId }
+            val holdings = byProduct.mapNotNull { (pid, list) ->
+                val p = products[pid] ?: return@mapNotNull null
+                var issued = 0
+                var sold = 0
+                var returned = 0
+                var damaged = 0
+                var hand = 0
+                var value = 0.0
+                var unknownHand = 0
+                var grossProfit = 0.0
+                for (m in list) {
+                    val sign = if (m.kind == "issue") 1 else -1
+                    when (m.kind) {
+                        "issue" -> issued += m.qty
+                        "sale" -> sold += m.qty
+                        "return" -> returned += m.qty
+                        "damage" -> damaged += m.qty
+                    }
+                    hand += sign * m.qty
+                    if (m.unitCost != null) {
+                        value += sign * m.qty * m.unitCost
+                        if (m.kind == "sale") grossProfit += m.qty * (m.unitPrice - m.unitCost)
+                    } else {
+                        unknownHand += sign * m.qty
+                    }
+                }
+                SalesmanProductHolding(
+                    productId = pid,
+                    name = p.name,
+                    isSmart = p.isSmartphone,
+                    issued = issued,
+                    sold = sold,
+                    returned = returned,
+                    damaged = damaged,
+                    hand = hand,
+                    value = value,
+                    unknownCostHand = unknownHand,
+                    knownGrossProfit = grossProfit
+                )
+            }.sortedBy { it.name.lowercase() }
+
+            val salesTotal = sales.sumOf { it.total }
+            val salesPaid = sales.sumOf { it.paid }
+            val collected = payments.sumOf { it.amount }
+            val deposited = deposits.sumOf { it.amount }
+
+            var knownOwedCost = 0.0
+            var unknownOwedQty = 0
+            var unknownSoldQty = 0
+            for (m in movements) {
+                when (m.kind) {
+                    "issue" -> {
+                        if (m.unitCost != null) knownOwedCost += m.qty * m.unitCost
+                        else unknownOwedQty += m.qty
+                    }
+                    "return", "damage" -> {
+                        if (m.unitCost != null) knownOwedCost -= m.qty * m.unitCost
+                        else unknownOwedQty -= m.qty
+                    }
+                    "sale" -> {
+                        if (m.unitCost == null) unknownSoldQty += m.qty
+                    }
+                }
+            }
+
+            SalesmanSummaryData(
+                products = holdings,
+                handImeis = imeis.sortedBy { it.imei }.map { HandImei(it.imei, it.productId, it.status) },
+                salesTotal = salesTotal,
+                salesPaid = salesPaid,
+                collected = collected,
+                cashInHand = salesPaid + collected - deposited,
+                deposited = deposited,
+                retailerDue = salesTotal - salesPaid - collected,
+                owesDealer = knownOwedCost - deposited,
+                owesDealerUnknownQty = unknownOwedQty,
+                unknownCostSoldQty = unknownSoldQty
+            )
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeRetailerBalances(user: CurrentUser): Flow<List<RetailerBalanceRow>> {
+        return combine(allRetailersFlow, allSalesFlow, allRetailerPaymentsFlow, allBlocksFlow) { retailers, sales, payments, blocks ->
+            val scoped = if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
+            val blockMap = blocks.associateBy { it.retailerId }
+            val salesByRet = sales.groupBy { it.retailerId }
+            val payByRet = payments.groupBy { it.retailerId }
+
+            scoped.map { r ->
+                val rSales = salesByRet[r.id].orEmpty()
+                val rPay = payByRet[r.id].orEmpty()
+                val total = rSales.sumOf { it.total }
+                val paid = rSales.sumOf { it.paid } + rPay.sumOf { it.amount }
+                RetailerBalanceRow(
+                    id = r.id,
+                    name = r.name,
+                    phone = r.phone,
+                    address = r.address,
+                    salesmanId = r.salesmanId,
+                    salesTotal = total,
+                    paidTotal = paid,
+                    due = total - paid,
+                    blocked = blockMap[r.id]?.blocked == true
+                )
+            }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeRetailerLedger(retailerId: String, fromDate: String, toDate: String): Flow<List<RetailerLedgerEntry>> {
+        return combine(allSalesFlow, allRetailerPaymentsFlow) { sales, payments ->
+            val startMs = if (fromDate.isNotBlank()) Formatters.parseLocalDateStartMillis(fromDate) else null
+            val endMs = if (toDate.isNotBlank()) Formatters.parseLocalDateEndExclusiveMillis(toDate) else null
+
+            val saleEntries = sales.filter {
+                it.retailerId == retailerId &&
+                    (startMs == null || it.createdAt >= startMs) &&
+                    (endMs == null || it.createdAt < endMs)
+            }.map {
+                RetailerLedgerEntry(it.id, "sale", it.createdAt, it.total, it.paid, null, null)
+            }
+
+            val payEntries = payments.filter {
+                it.retailerId == retailerId &&
+                    (startMs == null || it.createdAt >= startMs) &&
+                    (endMs == null || it.createdAt < endMs)
+            }.map {
+                RetailerLedgerEntry(it.id, "payment", it.createdAt, null, null, it.amount, it.note)
+            }
+
+            (saleEntries + payEntries).sortedWith(compareByDescending<RetailerLedgerEntry> { it.createdAt }.thenByDescending { it.id })
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeSupplierBalances(fromDate: String, toDate: String): Flow<List<SupplierBalanceRow>> {
+        return combine(allStockReceiptsFlow, allSupplierPaymentsFlow) { receipts, payments ->
+            val startMs = if (fromDate.isNotBlank()) Formatters.parseLocalDateStartMillis(fromDate) else null
+            val endMs = if (toDate.isNotBlank()) Formatters.parseLocalDateEndExclusiveMillis(toDate) else null
+
+            val namesByKey = linkedMapOf<String, String>()
+            for (r in receipts) {
+                val clean = r.supplier.trim()
+                namesByKey.putIfAbsent(clean.lowercase(), clean)
+            }
+            for (p in payments) {
+                val clean = p.supplier.trim()
+                namesByKey.putIfAbsent(clean.lowercase(), clean)
+            }
+
+            namesByKey.entries.sortedBy { it.value.lowercase() }.map { (key, display) ->
+                val rList = receipts.filter { it.supplier.trim().lowercase() == key }
+                val pList = payments.filter { it.supplier.trim().lowercase() == key }
+
+                val purchaseTotal = rList.filter { it.unitCost != null }.sumOf { it.quantityReceived * (it.unitCost ?: 0.0) }
+                val paidTotal = pList.sumOf { it.amount }
+
+                val periodReceipts = rList.filter {
+                    val recMs = Formatters.parseLocalDateStartMillis(it.receivedOn) ?: it.createdAt
+                    (startMs == null || recMs >= startMs) && (endMs == null || recMs < endMs)
+                }
+                val periodPayments = pList.filter {
+                    (startMs == null || it.createdAt >= startMs) && (endMs == null || it.createdAt < endMs)
+                }
+
+                SupplierBalanceRow(
+                    supplier = display,
+                    purchaseTotal = purchaseTotal,
+                    paidTotal = paidTotal,
+                    due = purchaseTotal - paidTotal,
+                    periodPurchases = periodReceipts.filter { it.unitCost != null }.sumOf { it.quantityReceived * (it.unitCost ?: 0.0) },
+                    periodPaid = periodPayments.sumOf { it.amount },
+                    receiptCount = periodReceipts.size,
+                    paymentCount = periodPayments.size
+                )
+            }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeSupplierLedger(supplier: String, fromDate: String, toDate: String): Flow<List<SupplierLedgerEntry>> {
+        return combine(allStockReceiptsFlow, allSupplierPaymentsFlow, allProductsFlow) { receipts, payments, products ->
+            val key = supplier.trim().lowercase()
+            val productMap = products.associateBy { it.id }
+            val startMs = if (fromDate.isNotBlank()) Formatters.parseLocalDateStartMillis(fromDate) else null
+            val endMs = if (toDate.isNotBlank()) Formatters.parseLocalDateEndExclusiveMillis(toDate) else null
+
+            val recEntries = receipts.filter {
+                it.supplier.trim().lowercase() == key && it.unitCost != null
+            }.map { r ->
+                val recMs = Formatters.parseLocalDateStartMillis(r.receivedOn) ?: r.createdAt
+                SupplierLedgerEntry(
+                    id = r.id,
+                    entryType = "receipt",
+                    createdAt = recMs,
+                    supplier = r.supplier,
+                    reference = r.purchaseReference,
+                    productName = productMap[r.productId]?.name,
+                    quantity = r.quantityReceived,
+                    unitCost = r.unitCost,
+                    amount = r.quantityReceived * (r.unitCost ?: 0.0),
+                    note = r.note
+                )
+            }.filter { (startMs == null || it.createdAt >= startMs) && (endMs == null || it.createdAt < endMs) }
+
+            val payEntries = payments.filter {
+                it.supplier.trim().lowercase() == key &&
+                    (startMs == null || it.createdAt >= startMs) &&
+                    (endMs == null || it.createdAt < endMs)
+            }.map { p ->
+                SupplierLedgerEntry(
+                    id = p.id,
+                    entryType = "payment",
+                    createdAt = p.createdAt,
+                    supplier = p.supplier,
+                    reference = null,
+                    productName = null,
+                    quantity = null,
+                    unitCost = null,
+                    amount = p.amount,
+                    note = p.note
+                )
+            }
+
+            (recEntries + payEntries).sortedWith(compareByDescending<SupplierLedgerEntry> { it.createdAt }.thenByDescending { it.id })
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeDealerRisks(): Flow<List<DealerRiskRow>> {
+        return combine(
+            allRetailersFlow,
+            allUsersFlow,
+            allSalesFlow,
+            allRetailerPaymentsFlow,
+            allMovementsFlow,
+            allBlocksFlow,
+            allRiskAssessmentsFlow
+        ) { args ->
+            @Suppress("UNCHECKED_CAST")
+            val retailers = args[0] as List<RetailerEntity>
+            @Suppress("UNCHECKED_CAST")
+            val users = (args[1] as List<UserEntity>).associateBy { it.id }
+            @Suppress("UNCHECKED_CAST")
+            val sales = args[2] as List<SaleEntity>
+            @Suppress("UNCHECKED_CAST")
+            val payments = args[3] as List<RetailerPaymentEntity>
+            @Suppress("UNCHECKED_CAST")
+            val movements = args[4] as List<StockMovementEntity>
+            @Suppress("UNCHECKED_CAST")
+            val blocks = (args[5] as List<DealerBlockEntity>).associateBy { it.retailerId }
+            @Suppress("UNCHECKED_CAST")
+            val assessments = (args[6] as List<DealerRiskAssessmentEntity>).associateBy { it.retailerId }
+
+            val now = System.currentTimeMillis()
+            val factsList = buildDealerFacts(retailers, users, sales, payments, movements, blocks, now)
+
+            factsList.map { f ->
+                val a = assessments[f.id]
+                val stale = a != null && a.factsJson != factsSignature(f)
+                DealerRiskRow(
+                    facts = f,
+                    score = a?.score,
+                    reasonBn = a?.reasonBn,
+                    reasonEn = a?.reasonEn,
+                    actionBn = a?.actionBn,
+                    actionEn = a?.actionEn,
+                    assessedAt = a?.assessedAt,
+                    stale = stale
+                )
+            }.sortedWith(
+                compareByDescending<DealerRiskRow> { it.score ?: -1 }
+                    .thenByDescending { it.facts.overdueAmount }
+                    .thenByDescending { it.facts.totalDue }
+                    .thenBy { it.facts.name }
+            )
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    suspend fun assessDealerRisk(actorId: String) {
+        val actor = requireActiveAdmin(actorId)
+        val retailers = db.retailerDao().getAll()
+        if (retailers.isEmpty()) return
+        val users = db.userDao().getAll().associateBy { it.id }
+        val sales = db.saleDao().getAll()
+        val payments = db.retailerPaymentDao().getAll()
+        val movements = db.stockMovementDao().getAll()
+        val blocks = db.dealerRiskDao().getBlocks().associateBy { it.retailerId }
+        val now = System.currentTimeMillis()
+
+        val factsList = buildDealerFacts(retailers, users, sales, payments, movements, blocks, now)
+        val assessments = factsList.map { f ->
+            val scored = evaluateDealerRisk(f)
+            DealerRiskAssessmentEntity(
+                retailerId = f.id,
+                score = scored.score,
+                reasonBn = scored.reasonBn,
+                reasonEn = scored.reasonEn,
+                actionBn = scored.actionBn,
+                actionEn = scored.actionEn,
+                assessedAt = now,
+                assessedBy = actor.id,
+                model = "firoza-local-risk-v1",
+                factsJson = factsSignature(f)
+            )
+        }
+        db.dealerRiskDao().upsertAssessments(assessments)
+    }
+
+    suspend fun setDealerBlock(actorId: String, retailerId: String, blocked: Boolean, confirmed: Boolean) {
+        val actor = requireActiveAdmin(actorId)
+        if (!confirmed) throw IllegalArgumentException("Explicit owner confirmation required")
+        db.retailerDao().getById(retailerId) ?: throw IllegalArgumentException("Dealer not found")
+        db.dealerRiskDao().upsertBlock(
+            DealerBlockEntity(
+                retailerId = retailerId,
+                blocked = blocked,
+                confirmedBy = actor.id,
+                confirmedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun manageUserAccess(
+        actorId: String,
+        targetUserId: String,
+        role: String,
+        active: Boolean,
+        permissions: ActionPermissions,
+        reason: String,
+        confirmed: Boolean
+    ) {
+        val actor = requireActiveAdmin(actorId)
+        if (!confirmed || reason.trim().length < 3) {
+            throw IllegalArgumentException("Confirmation and reason (>= 3 chars) required")
+        }
+        if (targetUserId == actor.id && (role != "admin" || !active)) {
+            throw IllegalArgumentException("Cannot remove your own owner access")
+        }
+        if (role != "admin" && role != "salesman") {
+            throw IllegalArgumentException("Invalid role")
+        }
+
+        db.withTransaction {
+            val target = db.userDao().getById(targetUserId)
+                ?: throw IllegalArgumentException("User not found")
+            val allUsers = db.userDao().getAll()
+            if (target.role == "admin" && (role != "admin" || !active)) {
+                val otherActiveOwners = allUsers.count { it.id != targetUserId && it.role == "admin" && it.active }
+                if (otherActiveOwners == 0) {
+                    throw IllegalArgumentException("At least one active owner account must remain")
+                }
+            }
+            if (!active && role == "salesman") {
+                val heldByProd = db.stockMovementDao().getForSalesman(targetUserId)
+                    .groupBy { it.productId }
+                    .mapValues { (_, list) -> list.sumOf { if (it.kind == "issue") it.qty else -it.qty } }
+                if (heldByProd.values.any { it != 0 }) {
+                    throw IllegalArgumentException("Return or reconcile held stock before deactivating this salesman")
+                }
+                val salesPaid = db.saleDao().getAll().filter { it.salesmanId == targetUserId }.sumOf { it.paid }
+                val paySum = db.retailerPaymentDao().getAll().filter { it.salesmanId == targetUserId }.sumOf { it.amount }
+                val depSum = db.depositDao().getAll().filter { it.salesmanId == targetUserId }.sumOf { it.amount }
+                if (kotlin.math.abs(salesPaid + paySum - depSum) > 0.01) {
+                    throw IllegalArgumentException("Reconcile salesman cash before deactivation")
+                }
+            }
+
+            val beforeJson = JSONObject()
+                .put("role", target.role)
+                .put("active", target.active)
+                .put("sales", target.permSales)
+                .put("returns", target.permReturns)
+                .put("retailer_manage", target.permRetailerManage)
+                .put("collect_payment", target.permCollectPayment)
+                .toString()
+
+            val updated = target.copy(
+                role = role,
+                active = active,
+                permSales = permissions.sales,
+                permReturns = permissions.returns,
+                permRetailerManage = permissions.retailerManage,
+                permCollectPayment = permissions.collectPayment
+            )
+            db.userDao().update(updated)
+
+            val afterJson = JSONObject()
+                .put("role", role)
+                .put("active", active)
+                .put("sales", permissions.sales)
+                .put("returns", permissions.returns)
+                .put("retailer_manage", permissions.retailerManage)
+                .put("collect_payment", permissions.collectPayment)
+                .toString()
+
+            db.auditAndExportDao().insertAudit(
+                BusinessAuditEntity(
+                    id = UUID.randomUUID().toString(),
+                    actor = actor.id,
+                    action = "access_change",
+                    entity = "user_roles",
+                    entityId = targetUserId,
+                    reason = reason.trim(),
+                    beforeData = beforeJson,
+                    afterData = afterJson,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun manageBusinessRecord(
+        actorId: String,
+        table: String,
+        id: String,
+        action: String, // "update" | "delete"
+        values: RecordUpdateValues?,
+        reason: String
+    ) {
+        val actor = requireActiveUser(actorId)
+        val cleanReason = reason.trim()
+        if (cleanReason.length < 3) throw IllegalArgumentException("Reason (>= 3 chars) required")
+
+        if (table != "retailers" && actor.role != "admin") {
+            throw IllegalStateException("Owner account required")
+        }
+
+        if (action == "delete" && (table == "sales" || table == "stock_movements")) {
+            cancelBusinessHistory(actor.id, table, id, cleanReason)
+            return
+        }
+
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            when (table) {
+                "products" -> {
+                    val p = db.productDao().getById(id) ?: throw IllegalArgumentException("Product not found")
+                    if (action == "delete") {
+                        val hasMovements = db.stockMovementDao().getAll().any { it.productId == id }
+                        val hasImeis = db.imeiUnitDao().getAll().any { it.productId == id }
+                        val hasReceipts = db.stockReceiptDao().getForProduct(id).isNotEmpty()
+                        if (hasMovements || hasImeis || hasReceipts) {
+                            throw IllegalStateException("Product has stock or transaction history and cannot be deleted")
+                        }
+                        db.productDao().deleteById(id)
+                        insertAudit(actor.id, "delete", table, id, cleanReason, p.name, null, now)
+                    } else {
+                        val v = values as? RecordUpdateValues.ProductValues
+                            ?: throw IllegalArgumentException("Invalid product fields")
+                        if (v.name.isBlank() || v.sellingPrice < 0) throw IllegalArgumentException("Invalid name or price")
+                        db.productDao().update(p.copy(name = v.name.trim(), model = v.model?.trim()?.ifBlank { null }, sellingPrice = v.sellingPrice))
+                        insertAudit(actor.id, "update", table, id, cleanReason, p.name, v.name.trim(), now)
+                    }
+                }
+                "retailers" -> {
+                    val r = db.retailerDao().getById(id) ?: throw IllegalArgumentException("Retailer not found")
+                    if (actor.role != "admin" && !(actor.permRetailerManage && r.salesmanId == actor.id)) {
+                        throw IllegalStateException("Retailer management permission denied")
+                    }
+                    if (action == "delete") {
+                        val hasSales = db.saleDao().getByRetailer(id).isNotEmpty()
+                        val hasPays = db.retailerPaymentDao().getByRetailer(id).isNotEmpty()
+                        if (hasSales || hasPays) {
+                            throw IllegalStateException("Retailer has ledger history and cannot be deleted")
+                        }
+                        db.retailerDao().deleteById(id)
+                        insertAudit(actor.id, "delete", table, id, cleanReason, r.name, null, now)
+                    } else {
+                        val v = values as? RecordUpdateValues.RetailerValues
+                            ?: throw IllegalArgumentException("Invalid retailer fields")
+                        if (v.name.isBlank()) throw IllegalArgumentException("Name is required")
+                        db.retailerDao().update(
+                            r.copy(
+                                name = v.name.trim(),
+                                phone = v.phone?.trim()?.ifBlank { null },
+                                address = v.address?.trim()?.ifBlank { null }
+                            )
+                        )
+                        insertAudit(actor.id, "update", table, id, cleanReason, r.name, v.name.trim(), now)
+                    }
+                }
+                "profiles" -> {
+                    if (action == "delete") throw IllegalArgumentException("Use Users & Access to deactivate accounts")
+                    val u = db.userDao().getById(id) ?: throw IllegalArgumentException("Profile not found")
+                    val v = values as? RecordUpdateValues.ProfileValues
+                        ?: throw IllegalArgumentException("Invalid profile fields")
+                    if (v.fullName.isBlank()) throw IllegalArgumentException("Full name is required")
+                    db.userDao().update(u.copy(fullName = v.fullName.trim(), phone = v.phone?.trim()?.ifBlank { null }))
+                    insertAudit(actor.id, "update", table, id, cleanReason, u.fullName, v.fullName.trim(), now)
+                }
+                "retailer_payments" -> {
+                    val pay = db.retailerPaymentDao().getById(id) ?: throw IllegalArgumentException("Payment not found")
+                    if (action == "delete") {
+                        db.retailerPaymentDao().deleteById(id)
+                        insertAudit(actor.id, "delete", table, id, cleanReason, pay.amount.toString(), null, now)
+                    } else {
+                        val v = values as? RecordUpdateValues.AmountNoteValues
+                            ?: throw IllegalArgumentException("Invalid payment fields")
+                        if (v.amount <= 0) throw IllegalArgumentException("Positive amount required")
+                        val salesDue = db.saleDao().getByRetailer(pay.retailerId).sumOf { it.total - it.paid }
+                        val otherPay = db.retailerPaymentDao().getByRetailer(pay.retailerId)
+                            .filter { it.id != id }.sumOf { it.amount }
+                        if (v.amount > salesDue - otherPay + 0.005) {
+                            throw IllegalArgumentException("Payment exceeds retailer due")
+                        }
+                        db.retailerPaymentDao().update(pay.copy(amount = v.amount, note = v.note?.trim()?.ifBlank { null }))
+                        insertAudit(actor.id, "update", table, id, cleanReason, pay.amount.toString(), v.amount.toString(), now)
+                    }
+                }
+                "deposits" -> {
+                    val dep = db.depositDao().getById(id) ?: throw IllegalArgumentException("Deposit not found")
+                    if (action == "delete") {
+                        db.depositDao().deleteById(id)
+                        insertAudit(actor.id, "delete", table, id, cleanReason, dep.amount.toString(), null, now)
+                    } else {
+                        val v = values as? RecordUpdateValues.AmountNoteValues
+                            ?: throw IllegalArgumentException("Invalid deposit fields")
+                        if (v.amount <= 0) throw IllegalArgumentException("Positive amount required")
+                        db.depositDao().update(dep.copy(amount = v.amount, note = v.note?.trim()?.ifBlank { null }))
+                        insertAudit(actor.id, "update", table, id, cleanReason, dep.amount.toString(), v.amount.toString(), now)
+                    }
+                }
+                "supplier_payments" -> {
+                    val sp = db.supplierPaymentDao().getById(id) ?: throw IllegalArgumentException("Supplier payment not found")
+                    if (action == "delete") {
+                        db.supplierPaymentDao().deleteById(id)
+                        insertAudit(actor.id, "delete", table, id, cleanReason, sp.amount.toString(), null, now)
+                    } else {
+                        val v = values as? RecordUpdateValues.AmountNoteValues
+                            ?: throw IllegalArgumentException("Invalid payment fields")
+                        if (v.amount <= 0) throw IllegalArgumentException("Positive amount required")
+                        val key = sp.supplier.trim().lowercase()
+                        val purchased = db.stockReceiptDao().getAll()
+                            .filter { it.supplier.trim().lowercase() == key && it.unitCost != null }
+                            .sumOf { it.quantityReceived * (it.unitCost ?: 0.0) }
+                        val otherPaid = db.supplierPaymentDao().getAll()
+                            .filter { it.supplier.trim().lowercase() == key && it.id != id }
+                            .sumOf { it.amount }
+                        if (v.amount > purchased - otherPaid + 0.005) {
+                            throw IllegalArgumentException("Payment exceeds supplier due")
+                        }
+                        db.supplierPaymentDao().update(sp.copy(amount = v.amount, note = v.note?.trim()?.ifBlank { null }))
+                        insertAudit(actor.id, "update", table, id, cleanReason, sp.amount.toString(), v.amount.toString(), now)
+                    }
+                }
+                "imei_units" -> {
+                    if (action != "delete") throw IllegalArgumentException("IMEI units can only be deleted if unused")
+                    val unit = db.imeiUnitDao().getById(id) ?: throw IllegalArgumentException("IMEI not found")
+                    if (unit.status != "in_stock") {
+                        throw IllegalStateException("Only in-stock IMEIs can be removed")
+                    }
+                    val hasMoves = db.stockMovementDao().getAll().any { it.imei == unit.imei }
+                    if (hasMoves) throw IllegalStateException("IMEI has movement history")
+                    if (unit.receiptId != null) {
+                        val rec = db.stockReceiptDao().getById(unit.receiptId)
+                            ?: throw IllegalStateException("Receipt missing")
+                        if (rec.quantityRemaining <= 0) throw IllegalStateException("IMEI receipt stock is inconsistent")
+                        db.stockReceiptDao().update(rec.copy(quantityRemaining = rec.quantityRemaining - 1))
+                    }
+                    db.imeiUnitDao().deleteById(id)
+                    insertAudit(actor.id, "delete", table, id, cleanReason, unit.imei, null, now)
+                }
+                "stock_receipts" -> {
+                    if (action != "delete") throw IllegalArgumentException("Stock receipts can only be deleted if unused")
+                    val rec = db.stockReceiptDao().getById(id) ?: throw IllegalArgumentException("Receipt not found")
+                    if (rec.quantityRemaining != rec.quantityReceived) {
+                        throw IllegalStateException("Receipt stock has already been issued or consumed")
+                    }
+                    val hasMoves = db.stockMovementDao().getAll().any { it.receiptId == id }
+                    if (hasMoves) throw IllegalStateException("Receipt has stock movement history")
+                    val product = db.productDao().getById(rec.productId)
+                        ?: throw IllegalStateException("Product not found")
+                    if (product.isSmartphone) {
+                        val recImeis = db.imeiUnitDao().getAll().filter { it.receiptId == id }
+                        if (recImeis.any { it.status != "in_stock" }) {
+                            throw IllegalStateException("Some IMEIs in this receipt are no longer in stock")
+                        }
+                        db.imeiUnitDao().deleteByReceiptId(id)
+                    } else {
+                        if (product.stockQty < rec.quantityReceived) {
+                            throw IllegalStateException("Insufficient warehouse stock to reverse receipt")
+                        }
+                        db.productDao().update(product.copy(stockQty = product.stockQty - rec.quantityReceived))
+                    }
+                    db.stockReceiptDao().deleteById(id)
+                    insertAudit(actor.id, "delete", table, id, cleanReason, "${rec.supplier} x ${rec.quantityReceived}", null, now)
+                }
+                else -> throw IllegalArgumentException("Unsupported table: $table")
+            }
+        }
+    }
+
+    private suspend fun cancelBusinessHistory(actorId: String, table: String, id: String, reason: String) {
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            val allMovements = db.stockMovementDao().getAll()
+            if (table == "sales") {
+                val sale = db.saleDao().getById(id) ?: throw IllegalArgumentException("Invoice not found")
+                if (db.retailerPaymentDao().getByRetailer(sale.retailerId).isNotEmpty()) {
+                    throw IllegalStateException("Retailer has payments; reconcile them before cancelling invoice")
+                }
+                val items = db.stockMovementDao().getBySaleId(id)
+                for (m in items) {
+                    if (m.imei != null) {
+                        val laterImei = allMovements.any {
+                            it.imei == m.imei && it.saleId != id &&
+                                (it.createdAt > m.createdAt || (it.createdAt == m.createdAt && it.id > m.id))
+                        }
+                        if (laterImei) throw IllegalStateException("Later IMEI history prevents cancellation")
+                        val unit = db.imeiUnitDao().getByImei(m.imei)
+                        if (unit == null || unit.status != "sold" || unit.salesmanId != m.salesmanId) {
+                            throw IllegalStateException("IMEI state has changed")
+                        }
+                        db.imeiUnitDao().update(unit.copy(status = "with_salesman", retailerId = null))
+                    } else if (m.receiptId != null) {
+                        val laterReceipt = allMovements.any {
+                            it.receiptId == m.receiptId && it.saleId != id &&
+                                (it.createdAt > m.createdAt || (it.createdAt == m.createdAt && it.id > m.id))
+                        }
+                        if (laterReceipt) throw IllegalStateException("Later receipt history prevents cancellation")
+                    }
+                }
+                db.stockMovementDao().deleteBySaleId(id)
+                db.saleDao().deleteById(id)
+                insertAudit(actorId, "cancel", table, id, reason, "sale total ${sale.total}", null, now)
+            } else if (table == "stock_movements") {
+                val m = db.stockMovementDao().getById(id) ?: throw IllegalArgumentException("Movement not found")
+                if (m.kind == "sale") throw IllegalStateException("Cancel the whole invoice instead")
+                val laterStock = allMovements.any {
+                    it.salesmanId == m.salesmanId && it.productId == m.productId &&
+                        (it.createdAt > m.createdAt || (it.createdAt == m.createdAt && it.id > m.id))
+                }
+                if (laterStock) throw IllegalStateException("Later stock history prevents cancellation")
+                val receiptId = m.receiptId ?: throw IllegalStateException("Movement has no purchase receipt")
+                val laterRec = allMovements.any {
+                    it.receiptId == receiptId &&
+                        (it.createdAt > m.createdAt || (it.createdAt == m.createdAt && it.id > m.id))
+                }
+                if (laterRec) throw IllegalStateException("Later receipt history prevents cancellation")
+
+                val product = db.productDao().getById(m.productId) ?: throw IllegalStateException("Product not found")
+                val receipt = db.stockReceiptDao().getById(receiptId) ?: throw IllegalStateException("Receipt not found")
+
+                if (m.imei != null) {
+                    val unit = db.imeiUnitDao().getByImei(m.imei) ?: throw IllegalStateException("IMEI missing")
+                    when (m.kind) {
+                        "issue" -> {
+                            if (unit.status != "with_salesman" || unit.salesmanId != m.salesmanId) {
+                                throw IllegalStateException("IMEI state has changed")
+                            }
+                            db.imeiUnitDao().update(unit.copy(status = "in_stock", salesmanId = null, retailerId = null))
+                            db.stockReceiptDao().update(receipt.copy(quantityRemaining = receipt.quantityRemaining + 1))
+                        }
+                        "return" -> {
+                            if (unit.status != "in_stock" || unit.salesmanId != null) {
+                                throw IllegalStateException("IMEI state has changed")
+                            }
+                            if (receipt.quantityRemaining <= 0) throw IllegalStateException("Receipt stock inconsistent")
+                            db.imeiUnitDao().update(unit.copy(status = "with_salesman", salesmanId = m.salesmanId, retailerId = null))
+                            db.stockReceiptDao().update(receipt.copy(quantityRemaining = receipt.quantityRemaining - 1))
+                        }
+                        "damage" -> {
+                            if (unit.status != "damaged" || unit.salesmanId != null) {
+                                throw IllegalStateException("IMEI state has changed")
+                            }
+                            db.imeiUnitDao().update(unit.copy(status = "with_salesman", salesmanId = m.salesmanId, retailerId = null))
+                        }
+                    }
+                } else {
+                    when (m.kind) {
+                        "issue" -> {
+                            val held = getSalesmanHeldLotsFifo(m.salesmanId, m.productId).sumOf { it.heldQty }
+                            if (held < m.qty) throw IllegalStateException("Issued stock is no longer in hand")
+                            db.stockReceiptDao().update(receipt.copy(quantityRemaining = receipt.quantityRemaining + m.qty))
+                            db.productDao().update(product.copy(stockQty = product.stockQty + m.qty))
+                        }
+                        "return" -> {
+                            if (product.stockQty < m.qty) throw IllegalStateException("Returned stock is no longer available")
+                            if (receipt.quantityRemaining < m.qty) throw IllegalStateException("Receipt balance inconsistent")
+                            db.stockReceiptDao().update(receipt.copy(quantityRemaining = receipt.quantityRemaining - m.qty))
+                            db.productDao().update(product.copy(stockQty = product.stockQty - m.qty))
+                        }
+                        "damage" -> {
+                            // No warehouse stock update needed
+                        }
+                    }
+                }
+                db.stockMovementDao().deleteById(id)
+                insertAudit(actorId, "cancel", table, id, reason, "${m.kind} x ${m.qty}", null, now)
+            }
+        }
+    }
+
+    suspend fun exportBusinessData(actorId: String): BackupSummary {
+        val actor = requireActiveAdmin(actorId)
+        val snapshotObj = buildBusinessSnapshotJson()
+        val snapshotText = snapshotObj.toString()
+        val exportId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.auditAndExportDao().insertExport(
+            BusinessExportEntity(
+                id = exportId,
+                actor = actor.id,
+                snapshotJson = snapshotText,
+                createdAt = now
+            )
+        )
+        val root = JSONObject()
+            .put("format", "firoza-business-data")
+            .put("version", 3)
+            .put("source", exportId)
+            .put("exported_at", Instant.ofEpochMilli(now).toString())
+            .put("tables", snapshotObj)
+
+        val counts = linkedMapOf<String, Int>()
+        val keys = snapshotObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            counts[k] = snapshotObj.getJSONArray(k).length()
+        }
+        return BackupSummary(
+            json = root.toString(2),
+            backupId = exportId,
+            exportedAt = now,
+            counts = counts
+        )
+    }
+
+    suspend fun resetBusinessData(actorId: String, confirmation: String, safetyBackupId: String) {
+        val actor = requireActiveAdmin(actorId)
+        if (confirmation != RESET_PHRASE) {
+            throw IllegalArgumentException("Owner confirmation phrase required")
+        }
+        val export = db.auditAndExportDao().getExport(safetyBackupId, actor.id)
+            ?: throw IllegalStateException("Download a fresh backup first")
+        val now = System.currentTimeMillis()
+        if (now - export.createdAt > THIRTY_MIN_MS) {
+            throw IllegalStateException("Safety backup expired (30 minute window); export again")
+        }
+        val currentSnapshot = buildBusinessSnapshotJson().toString()
+        if (export.snapshotJson != currentSnapshot) {
+            throw IllegalStateException("Data has changed since backup; export a fresh backup first")
+        }
+
+        db.withTransaction {
+            clearBusinessTables()
+            insertAudit(actor.id, "reset", null, null, RESET_PHRASE, safetyBackupId, null, now)
+        }
+    }
+
+    suspend fun restoreBusinessData(
+        actorId: String,
+        confirmation: String,
+        backupJsonText: String,
+        safetyBackupId: String
+    ) {
+        val actor = requireActiveAdmin(actorId)
+        if (confirmation != RESTORE_PHRASE) {
+            throw IllegalArgumentException("Owner confirmation phrase required")
+        }
+        val root = JSONObject(backupJsonText)
+        if (root.optString("format") != "firoza-business-data") {
+            throw IllegalArgumentException("Invalid backup format")
+        }
+        val version = root.optInt("version", -1)
+        if (version !in listOf(1, 2, 3)) {
+            throw IllegalArgumentException("Unsupported backup version")
+        }
+        val tables = root.getJSONObject("tables")
+        val export = db.auditAndExportDao().getExport(safetyBackupId, actor.id)
+            ?: throw IllegalStateException("Export a fresh safety backup first")
+        val now = System.currentTimeMillis()
+        if (now - export.createdAt > THIRTY_MIN_MS || export.snapshotJson != buildBusinessSnapshotJson().toString()) {
+            throw IllegalStateException("Export a fresh safety backup first")
+        }
+
+        val products = parseProducts(tables.optJSONArray("products"))
+        val retailers = parseRetailers(tables.optJSONArray("retailers"))
+        val receipts = parseReceipts(tables.optJSONArray("stock_receipts"))
+        val imeis = parseImeis(tables.optJSONArray("imei_units"))
+        val sales = parseSales(tables.optJSONArray("sales"))
+        val movements = parseMovements(tables.optJSONArray("stock_movements"))
+        val retPayments = parseRetailerPayments(tables.optJSONArray("retailer_payments"))
+        val supPayments = parseSupplierPayments(tables.optJSONArray("supplier_payments"))
+        val deposits = parseDeposits(tables.optJSONArray("deposits"))
+
+        db.withTransaction {
+            clearBusinessTables()
+            db.productDao().insertAll(products)
+            db.retailerDao().insertAll(retailers)
+            db.stockReceiptDao().insertAll(receipts)
+            if (imeis.isNotEmpty()) db.imeiUnitDao().insertAll(imeis)
+            db.saleDao().insertAll(sales)
+            db.stockMovementDao().insertAll(movements)
+            db.retailerPaymentDao().insertAll(retPayments)
+            db.supplierPaymentDao().insertAll(supPayments)
+            db.depositDao().insertAll(deposits)
+            // Note: dealer_blocks and dealer_risk_assessments are intentionally not restored so they require fresh owner confirmation.
+            insertAudit(actor.id, "restore", null, null, RESTORE_PHRASE, safetyBackupId, "v$version", now)
+        }
+    }
+
+    private suspend fun clearBusinessTables() {
+        db.dealerRiskDao().deleteAllAssessments()
+        db.dealerRiskDao().deleteAllBlocks()
+        db.stockMovementDao().deleteAll()
+        db.supplierPaymentDao().deleteAll()
+        db.retailerPaymentDao().deleteAll()
+        db.depositDao().deleteAll()
+        db.saleDao().deleteAll()
+        db.imeiUnitDao().deleteAll()
+        db.stockReceiptDao().deleteAll()
+        db.retailerDao().deleteAll()
+        db.productDao().deleteAll()
+    }
+
+    private suspend fun buildBusinessSnapshotJson(): JSONObject {
+        val products = JSONArray().apply {
+            db.productDao().getAll().sortedBy { it.id }.forEach { p ->
+                put(
+                    JSONObject()
+                        .put("id", p.id)
+                        .put("name", p.name)
+                        .put("model", p.model)
+                        .put("selling_price", p.sellingPrice)
+                        .put("cost_price", p.costPrice)
+                        .put("is_smartphone", p.isSmartphone)
+                        .put("stock_qty", p.stockQty)
+                        .put("low_stock_threshold", p.lowStockThreshold)
+                        .put("created_at", p.createdAt)
+                )
+            }
+        }
+        val retailers = JSONArray().apply {
+            db.retailerDao().getAll().sortedBy { it.id }.forEach { r ->
+                put(
+                    JSONObject()
+                        .put("id", r.id)
+                        .put("name", r.name)
+                        .put("phone", r.phone)
+                        .put("address", r.address)
+                        .put("salesman_id", r.salesmanId)
+                        .put("created_at", r.createdAt)
+                )
+            }
+        }
+        val receipts = JSONArray().apply {
+            db.stockReceiptDao().getAll().forEach { r ->
+                put(
+                    JSONObject()
+                        .put("id", r.id)
+                        .put("receipt_order", r.receiptOrder)
+                        .put("product_id", r.productId)
+                        .put("supplier", r.supplier)
+                        .put("purchase_reference", r.purchaseReference)
+                        .put("batch_reference", r.batchReference)
+                        .put("quantity_received", r.quantityReceived)
+                        .put("quantity_remaining", r.quantityRemaining)
+                        .put("unit_cost", r.unitCost)
+                        .put("received_on", r.receivedOn)
+                        .put("note", r.note)
+                        .put("created_by", r.createdBy)
+                        .put("created_at", r.createdAt)
+                )
+            }
+        }
+        val imeis = JSONArray().apply {
+            db.imeiUnitDao().getAll().forEach { u ->
+                put(
+                    JSONObject()
+                        .put("id", u.id)
+                        .put("imei", u.imei)
+                        .put("product_id", u.productId)
+                        .put("receipt_id", u.receiptId)
+                        .put("status", u.status)
+                        .put("salesman_id", u.salesmanId)
+                        .put("retailer_id", u.retailerId)
+                        .put("created_at", u.createdAt)
+                )
+            }
+        }
+        val sales = JSONArray().apply {
+            db.saleDao().getAll().forEach { s ->
+                put(
+                    JSONObject()
+                        .put("id", s.id)
+                        .put("salesman_id", s.salesmanId)
+                        .put("retailer_id", s.retailerId)
+                        .put("total", s.total)
+                        .put("paid", s.paid)
+                        .put("created_at", s.createdAt)
+                )
+            }
+        }
+        val movements = JSONArray().apply {
+            db.stockMovementDao().getAll().forEach { m ->
+                put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("salesman_id", m.salesmanId)
+                        .put("product_id", m.productId)
+                        .put("kind", m.kind)
+                        .put("qty", m.qty)
+                        .put("unit_price", m.unitPrice)
+                        .put("unit_cost", m.unitCost)
+                        .put("receipt_id", m.receiptId)
+                        .put("imei", m.imei)
+                        .put("sale_id", m.saleId)
+                        .put("retailer_id", m.retailerId)
+                        .put("created_at", m.createdAt)
+                )
+            }
+        }
+        val retPays = JSONArray().apply {
+            db.retailerPaymentDao().getAll().forEach { p ->
+                put(
+                    JSONObject()
+                        .put("id", p.id)
+                        .put("retailer_id", p.retailerId)
+                        .put("salesman_id", p.salesmanId)
+                        .put("amount", p.amount)
+                        .put("note", p.note)
+                        .put("created_at", p.createdAt)
+                )
+            }
+        }
+        val supPays = JSONArray().apply {
+            db.supplierPaymentDao().getAll().forEach { p ->
+                put(
+                    JSONObject()
+                        .put("id", p.id)
+                        .put("supplier", p.supplier)
+                        .put("amount", p.amount)
+                        .put("note", p.note)
+                        .put("received_by", p.receivedBy)
+                        .put("created_at", p.createdAt)
+                )
+            }
+        }
+        val deposits = JSONArray().apply {
+            db.depositDao().getAll().forEach { d ->
+                put(
+                    JSONObject()
+                        .put("id", d.id)
+                        .put("salesman_id", d.salesmanId)
+                        .put("amount", d.amount)
+                        .put("note", d.note)
+                        .put("received_by", d.receivedBy)
+                        .put("created_at", d.createdAt)
+                )
+            }
+        }
+        val blocks = JSONArray().apply {
+            db.dealerRiskDao().getBlocks().forEach { b ->
+                put(
+                    JSONObject()
+                        .put("retailer_id", b.retailerId)
+                        .put("blocked", b.blocked)
+                        .put("confirmed_by", b.confirmedBy)
+                        .put("confirmed_at", b.confirmedAt)
+                )
+            }
+        }
+        val risks = JSONArray().apply {
+            db.dealerRiskDao().getAssessments().forEach { a ->
+                put(
+                    JSONObject()
+                        .put("retailer_id", a.retailerId)
+                        .put("score", a.score)
+                        .put("reason_bn", a.reasonBn)
+                        .put("reason_en", a.reasonEn)
+                        .put("action_bn", a.actionBn)
+                        .put("action_en", a.actionEn)
+                        .put("assessed_at", a.assessedAt)
+                )
+            }
+        }
+
+        return JSONObject()
+            .put("products", products)
+            .put("retailers", retailers)
+            .put("stock_receipts", receipts)
+            .put("imei_units", imeis)
+            .put("sales", sales)
+            .put("stock_movements", movements)
+            .put("retailer_payments", retPays)
+            .put("supplier_payments", supPays)
+            .put("deposits", deposits)
+            .put("dealer_blocks", blocks)
+            .put("dealer_risk_assessments", risks)
+    }
+
+    private suspend fun insertAudit(
+        actor: String,
+        action: String,
+        entity: String?,
+        entityId: String?,
+        reason: String,
+        before: String?,
+        after: String?,
+        createdAt: Long
+    ) {
+        db.auditAndExportDao().insertAudit(
+            BusinessAuditEntity(
+                id = UUID.randomUUID().toString(),
+                actor = actor,
+                action = action,
+                entity = entity,
+                entityId = entityId,
+                reason = reason,
+                beforeData = before,
+                afterData = after,
+                createdAt = createdAt
+            )
+        )
+    }
+
+    private data class HeldLot(val receiptId: String, val unitCost: Double?, val heldQty: Int)
+
+    private suspend fun getSalesmanHeldLotsFifo(salesmanId: String, productId: String): List<HeldLot> {
+        val movements = db.stockMovementDao().getForSalesmanProduct(salesmanId, productId)
+        val receipts = db.stockReceiptDao().getForProduct(productId).associateBy { it.id }
+        val byReceipt = movements.filter { it.receiptId != null }.groupBy { it.receiptId!! }
+        return byReceipt.mapNotNull { (rid, list) ->
+            val held = list.sumOf { if (it.kind == "issue") it.qty else -it.qty }
+            if (held <= 0) return@mapNotNull null
+            val r = receipts[rid]
+            HeldLot(rid, r?.unitCost ?: list.firstOrNull()?.unitCost, held)
+        }.sortedWith(compareBy({ receipts[it.receiptId]?.receivedOn ?: "" }, { receipts[it.receiptId]?.receiptOrder ?: 0L }))
+    }
+
+    private suspend fun requireActiveUser(userId: String): UserEntity {
+        val user = db.userDao().getById(userId)
+            ?: throw IllegalStateException("Authentication required")
+        if (!user.active) throw IllegalStateException("Account inactive")
+        return user
+    }
+
+    private suspend fun requireActiveAdmin(userId: String): UserEntity {
+        val user = requireActiveUser(userId)
+        if (user.role != "admin") throw IllegalStateException("Owner account required")
+        return user
+    }
+
+    private fun computeOverdueRetailers(
+        retailers: List<RetailerEntity>,
+        sales: List<SaleEntity>,
+        payments: List<RetailerPaymentEntity>,
+        usersById: Map<String, UserEntity>,
+        nowMs: Long
+    ): List<OverdueRetailer> {
+        val payTotals = payments.groupBy { it.retailerId }.mapValues { (_, list) -> list.sumOf { it.amount } }
+        val salesByRet = sales.groupBy { it.retailerId }
+        val cutoff = nowMs - THIRTY_DAYS_MS
+        val out = mutableListOf<OverdueRetailer>()
+
+        for (r in retailers) {
+            val rSales = salesByRet[r.id].orEmpty().sortedWith(compareBy<SaleEntity> { it.createdAt }.thenBy { it.id })
+            if (rSales.isEmpty()) continue
+            var remainingPayments = payTotals[r.id] ?: 0.0
+            var totalDue = 0.0
+            var overdueAmount = 0.0
+            var oldestUnpaidAt: Long? = null
+
+            for (s in rSales) {
+                val initBal = max(s.total - s.paid, 0.0)
+                val applied = min(initBal, max(remainingPayments, 0.0))
+                remainingPayments -= applied
+                val rem = max(initBal - applied, 0.0)
+                if (rem > 0.005) {
+                    totalDue += rem
+                    if (s.createdAt <= cutoff) overdueAmount += rem
+                    if (oldestUnpaidAt == null || s.createdAt < oldestUnpaidAt) {
+                        oldestUnpaidAt = s.createdAt
+                    }
+                }
+            }
+            if (overdueAmount > 0.005 && oldestUnpaidAt != null) {
+                val ageDays = ((nowMs - oldestUnpaidAt) / (24L * 60L * 60L * 1000L)).toInt()
+                out.add(
+                    OverdueRetailer(
+                        id = r.id,
+                        name = r.name,
+                        phone = r.phone,
+                        address = r.address,
+                        salesmanName = usersById[r.salesmanId]?.fullName,
+                        totalDue = totalDue,
+                        overdueAmount = overdueAmount,
+                        ageDays = ageDays
+                    )
+                )
+            }
+        }
+        return out.sortedWith(compareByDescending<OverdueRetailer> { it.ageDays }.thenBy { it.name })
+    }
+
+    private fun buildDealerFacts(
+        retailers: List<RetailerEntity>,
+        users: Map<String, UserEntity>,
+        sales: List<SaleEntity>,
+        payments: List<RetailerPaymentEntity>,
+        movements: List<StockMovementEntity>,
+        blocks: Map<String, DealerBlockEntity>,
+        nowMs: Long
+    ): List<DealerFacts> {
+        val unattributedCount = movements.count { (it.kind == "return" || it.kind == "damage") && it.retailerId == null }
+        val cutoff = nowMs - THIRTY_DAYS_MS
+        val salesByRet = sales.groupBy { it.retailerId }
+        val payByRet = payments.groupBy { it.retailerId }
+        val retMovesByRet = movements.filter { (it.kind == "return" || it.kind == "damage") && it.retailerId != null }
+            .groupBy { it.retailerId!! }
+
+        return retailers.map { r ->
+            val rSales = salesByRet[r.id].orEmpty().sortedWith(compareBy<SaleEntity> { it.createdAt }.thenBy { it.id })
+            val rPays = payByRet[r.id].orEmpty()
+            val paySum = rPays.sumOf { it.amount }
+            var remainingPayments = paySum
+            var totalDue = 0.0
+            var overdueAmount = 0.0
+            var oldestUnpaidAt: Long? = null
+
+            for (s in rSales) {
+                val initBal = max(s.total - s.paid, 0.0)
+                val applied = min(initBal, max(remainingPayments, 0.0))
+                remainingPayments -= applied
+                val rem = max(initBal - applied, 0.0)
+                if (rem > 0.005) {
+                    totalDue += rem
+                    if (s.createdAt <= cutoff) overdueAmount += rem
+                    if (oldestUnpaidAt == null || s.createdAt < oldestUnpaidAt) {
+                        oldestUnpaidAt = s.createdAt
+                    }
+                }
+            }
+            val ageDays = oldestUnpaidAt?.let { ((nowMs - it) / (24L * 60L * 60L * 1000L)).toInt() } ?: 0
+            val rMoves = retMovesByRet[r.id].orEmpty()
+
+            DealerFacts(
+                id = r.id,
+                name = r.name,
+                phone = r.phone,
+                salesmanName = users[r.salesmanId]?.fullName,
+                invoiceCount = rSales.size,
+                salesTotal = rSales.sumOf { it.total },
+                paidAtSale = rSales.sumOf { it.paid },
+                collected = paySum,
+                paymentCount = rPays.size,
+                lastPaymentAt = rPays.maxOfOrNull { it.createdAt },
+                lastSaleAt = rSales.maxOfOrNull { it.createdAt },
+                totalDue = totalDue,
+                overdueAmount = overdueAmount,
+                ageDays = ageDays,
+                linkedReturnQty = rMoves.sumOf { it.qty },
+                linkedReturnValue = rMoves.sumOf { it.qty * it.unitPrice },
+                unattributedReturnCount = unattributedCount,
+                blocked = blocks[r.id]?.blocked == true
+            )
+        }
+    }
+
+    private fun factsSignature(f: DealerFacts): String {
+        return listOf(
+            f.invoiceCount,
+            f.salesTotal.roundToInt(),
+            f.paidAtSale.roundToInt(),
+            f.collected.roundToInt(),
+            f.paymentCount,
+            f.totalDue.roundToInt(),
+            f.overdueAmount.roundToInt(),
+            f.ageDays,
+            f.linkedReturnQty
+        ).joinToString("|")
+    }
+
+    private data class ScoredRisk(
+        val score: Int,
+        val reasonBn: String,
+        val reasonEn: String,
+        val actionBn: String,
+        val actionEn: String
+    )
+
+    private fun evaluateDealerRisk(f: DealerFacts): ScoredRisk {
+        if (f.invoiceCount == 0) {
+            return ScoredRisk(
+                score = 15,
+                reasonBn = "এখনো কোনো বিক্রয় ইনভয়েস নেই; ঝুঁকি নির্ধারণ অনিশ্চিত।",
+                reasonEn = "No sales invoices recorded yet; payment history is uncertain.",
+                actionBn = "প্রথম বিক্রয়ে নগদ সংগ্রহ ও সীমিত ক্রেডিট দিয়ে শুরু করুন।",
+                actionEn = "Start with partial cash collection and a conservative credit limit."
+            )
+        }
+        val totalPaid = f.paidAtSale + f.collected
+        val collectionRatio = if (f.salesTotal > 0) (totalPaid / f.salesTotal).coerceIn(0.0, 1.0) else 1.0
+        val unpaidRatio = 1.0 - collectionRatio
+        val overdueRatio = if (f.totalDue > 0) (f.overdueAmount / f.totalDue).coerceIn(0.0, 1.0) else 0.0
+
+        var score = 5.0
+        score += unpaidRatio * 35.0
+        score += overdueRatio * 30.0
+        score += min(f.ageDays / 90.0, 1.0) * 25.0
+        if (f.totalDue > 0 && f.paymentCount == 0 && f.ageDays >= 15) score += 10.0
+        val finalScore = score.roundToInt().coerceIn(0, 100)
+
+        val pctCollected = (collectionRatio * 100).roundToInt()
+        val reasonBn = if (f.totalDue <= 0.01) {
+            "মোট ${Formatters.money(f.salesTotal)} বিক্রির বিপরীতে $pctCollected% আদায় হয়েছে; কোনো বকেয়া নেই।"
+        } else if (f.overdueAmount > 0) {
+            "মোট বাকি ${Formatters.money(f.totalDue)}, যার মধ্যে ${Formatters.money(f.overdueAmount)} ৩০+ দিন পুরোনো (${f.ageDays} দিন); আদায় হার $pctCollected%।"
+        } else {
+            "মোট বাকি ${Formatters.money(f.totalDue)} (${f.ageDays} দিন); আদায় হার $pctCollected%।"
+        }
+
+        val reasonEn = if (f.totalDue <= 0.01) {
+            "$pctCollected% collected against ${Formatters.money(f.salesTotal)} in sales; no outstanding balance."
+        } else if (f.overdueAmount > 0) {
+            "Total due ${Formatters.money(f.totalDue)} with ${Formatters.money(f.overdueAmount)} overdue 30+ days (${f.ageDays}d); $pctCollected% collected."
+        } else {
+            "Total due ${Formatters.money(f.totalDue)} (${f.ageDays}d); $pctCollected% collected."
+        }
+
+        val (actionBn, actionEn) = when {
+            finalScore >= 70 -> (
+                "অবিলম্বে ফোনে যোগাযোগ করে বকেয়া আদায়ের তারিখ নিন এবং নতুন বাকি নিয়ন্ত্রণ করুন।" to
+                    "Follow up immediately for collection commitment and hold additional credit until overdue balance drops."
+                )
+            finalScore >= 40 -> (
+                "পরবর্তী ভিজিটে পুরোনো ইনভয়েস থেকে আংশিক টাকা আদায় নিশ্চিত করুন।" to
+                    "Schedule collection on the next route visit targeting oldest open invoices."
+                )
+            else -> (
+                "স্বাভাবিক নিয়মে ফলো-আপ ও নিয়মিত আদায় বজায় রাখুন।" to
+                    "Maintain routine follow-up and standard credit terms."
+                )
+        }
+
+        return ScoredRisk(finalScore, reasonBn, reasonEn, actionBn, actionEn)
+    }
+
+    private fun parseProducts(arr: JSONArray?): List<ProductEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            ProductEntity(
+                id = o.getString("id"),
+                name = o.getString("name"),
+                model = o.optString("model").ifBlank { null },
+                sellingPrice = o.optDouble("selling_price", o.optDouble("price", 0.0)),
+                costPrice = if (o.isNull("cost_price")) null else o.optDouble("cost_price"),
+                isSmartphone = o.optBoolean("is_smartphone", true),
+                stockQty = o.optInt("stock_qty", 0),
+                lowStockThreshold = o.optInt("low_stock_threshold", 0),
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseRetailers(arr: JSONArray?): List<RetailerEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            RetailerEntity(
+                id = o.getString("id"),
+                name = o.getString("name"),
+                phone = o.optString("phone").ifBlank { null },
+                address = o.optString("address").ifBlank { null },
+                salesmanId = o.getString("salesman_id"),
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseReceipts(arr: JSONArray?): List<StockReceiptEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            StockReceiptEntity(
+                id = o.getString("id"),
+                receiptOrder = o.optLong("receipt_order", (i + 1).toLong()),
+                productId = o.getString("product_id"),
+                supplier = o.getString("supplier"),
+                purchaseReference = o.optString("purchase_reference").ifBlank { null },
+                batchReference = o.optString("batch_reference").ifBlank { null },
+                quantityReceived = o.getInt("quantity_received"),
+                quantityRemaining = o.getInt("quantity_remaining"),
+                unitCost = if (o.isNull("unit_cost")) null else o.optDouble("unit_cost"),
+                receivedOn = o.optString("received_on", Formatters.todayIsoDhaka()),
+                note = o.optString("note").ifBlank { null },
+                createdBy = o.optString("created_by").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseImeis(arr: JSONArray?): List<ImeiUnitEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            ImeiUnitEntity(
+                id = o.getString("id"),
+                imei = o.getString("imei"),
+                productId = o.getString("product_id"),
+                receiptId = o.optString("receipt_id").ifBlank { null },
+                status = o.getString("status"),
+                salesmanId = o.optString("salesman_id").ifBlank { null },
+                retailerId = o.optString("retailer_id").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseSales(arr: JSONArray?): List<SaleEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            SaleEntity(
+                id = o.getString("id"),
+                salesmanId = o.getString("salesman_id"),
+                retailerId = o.getString("retailer_id"),
+                total = o.getDouble("total"),
+                paid = o.getDouble("paid"),
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseMovements(arr: JSONArray?): List<StockMovementEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            StockMovementEntity(
+                id = o.getString("id"),
+                salesmanId = o.getString("salesman_id"),
+                productId = o.getString("product_id"),
+                kind = o.getString("kind"),
+                qty = o.getInt("qty"),
+                unitPrice = o.optDouble("unit_price", 0.0),
+                unitCost = if (o.isNull("unit_cost")) null else o.optDouble("unit_cost"),
+                receiptId = o.optString("receipt_id").ifBlank { null },
+                imei = o.optString("imei").ifBlank { null },
+                saleId = o.optString("sale_id").ifBlank { null },
+                retailerId = o.optString("retailer_id").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseRetailerPayments(arr: JSONArray?): List<RetailerPaymentEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            RetailerPaymentEntity(
+                id = o.getString("id"),
+                retailerId = o.getString("retailer_id"),
+                salesmanId = o.getString("salesman_id"),
+                amount = o.getDouble("amount"),
+                note = o.optString("note").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseSupplierPayments(arr: JSONArray?): List<SupplierPaymentEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            SupplierPaymentEntity(
+                id = o.getString("id"),
+                supplier = o.getString("supplier"),
+                amount = o.getDouble("amount"),
+                note = o.optString("note").ifBlank { null },
+                receivedBy = o.optString("received_by").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    private fun parseDeposits(arr: JSONArray?): List<DepositEntity> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            DepositEntity(
+                id = o.getString("id"),
+                salesmanId = o.getString("salesman_id"),
+                amount = o.getDouble("amount"),
+                note = o.optString("note").ifBlank { null },
+                receivedBy = o.optString("received_by").ifBlank { null },
+                createdAt = parseTimestamp(o.opt("created_at"))
+            )
+        }
+    }
+
+    suspend fun loadWidgetSnapshot(): com.example.widget.WidgetSnapshot {
+        val lang = prefs.langFlow.first()
+        val biz = prefs.businessInfoFlow.first()
+        val uid = prefs.currentUserIdFlow.first()
+        val userEntity = uid?.let { db.userDao().getById(it) }
+        val user = userEntity?.let { CurrentUser.fromEntity(it) }
+        val now = System.currentTimeMillis()
+
+        if (user == null || !user.active) {
+            return com.example.widget.WidgetSnapshot(
+                signedIn = false,
+                userName = "",
+                isAdmin = false,
+                canSell = false,
+                canCollectPayment = false,
+                lang = lang,
+                businessName = biz.name,
+                todaySales = 0.0,
+                monthSales = 0.0,
+                totalCollected = 0.0,
+                cashInHand = 0.0,
+                totalRetailerDue = 0.0,
+                overdueTotal = 0.0,
+                overdueCount = 0,
+                warehouseQty = 0,
+                heldQty = 0,
+                lowStockCount = 0,
+                dueRetailers = emptyList(),
+                overdueRetailers = emptyList(),
+                stockItems = emptyList(),
+                lowStockItems = emptyList(),
+                salesmenCash = emptyList(),
+                updatedAtMillis = now
+            )
+        }
+
+        val users = db.userDao().getAll()
+        val products = db.productDao().getAll()
+        val imeis = db.imeiUnitDao().getAll()
+        val retailers = db.retailerDao().getAll()
+        val sales = db.saleDao().getAll()
+        val payments = db.retailerPaymentDao().getAll()
+        val deposits = db.depositDao().getAll()
+        val movements = db.stockMovementDao().getAll()
+        val blocks = db.dealerRiskDao().getBlocks()
+
+        val userById = users.associateBy { it.id }
+        val blockedSet = blocks.filter { it.blocked }.map { it.retailerId }.toSet()
+
+        val scopedRetailers = if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
+        val scopedSales = if (user.isAdmin) sales else sales.filter { it.salesmanId == user.id }
+        val scopedPayments = if (user.isAdmin) payments else payments.filter { it.salesmanId == user.id }
+        val scopedDeposits = if (user.isAdmin) deposits else deposits.filter { it.salesmanId == user.id }
+        val scopedMovements = if (user.isAdmin) movements else movements.filter { it.salesmanId == user.id }
+
+        val todayDhaka = LocalDate.now(Formatters.DHAKA_ZONE)
+        val todaySales = scopedSales.filter {
+            Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate() == todayDhaka
+        }.sumOf { it.total }
+        val monthSales = scopedSales.filter {
+            val d = Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate()
+            d.year == todayDhaka.year && d.month == todayDhaka.month
+        }.sumOf { it.total }
+
+        val salesTotal = scopedSales.sumOf { it.total }
+        val salesPaid = scopedSales.sumOf { it.paid }
+        val paymentSum = scopedPayments.sumOf { it.amount }
+        val depositedSum = scopedDeposits.sumOf { it.amount }
+        val heldQty = scopedMovements.sumOf { if (it.kind == "issue") it.qty else -it.qty }
+
+        val inStockCounts = imeis.filter { it.status == "in_stock" }.groupingBy { it.productId }.eachCount()
+        val stockList = products.map { p ->
+            val q = if (p.isSmartphone) (inStockCounts[p.id] ?: 0) else p.stockQty
+            val isLow = p.lowStockThreshold > 0 && q < p.lowStockThreshold
+            com.example.widget.WidgetLowStockItem(
+                id = p.id,
+                name = p.name,
+                model = p.model,
+                qty = q,
+                threshold = p.lowStockThreshold,
+                isLow = isLow
+            )
+        }
+        val lowStockList = stockList.filter { it.isLow }.sortedWith(compareBy({ it.qty }, { it.name }))
+        val topStockList = stockList.sortedWith(compareBy({ it.qty }, { it.name }))
+        val warehouseQty = stockList.sumOf { it.qty }
+
+        val overdue = computeOverdueRetailers(scopedRetailers, scopedSales, scopedPayments, userById, now)
+        val overdueById = overdue.associateBy { it.id }
+
+        val salesByRetailer = scopedSales.groupBy { it.retailerId }
+        val paymentsByRetailer = scopedPayments.groupBy { it.retailerId }
+        val dueRetailers = scopedRetailers.mapNotNull { r ->
+            val rSales = salesByRetailer[r.id].orEmpty()
+            val rPay = paymentsByRetailer[r.id].orEmpty()
+            val due = (rSales.sumOf { it.total - it.paid } - rPay.sumOf { it.amount }).coerceAtLeast(0.0)
+            if (due <= 0.01) null
+            else {
+                val od = overdueById[r.id]
+                com.example.widget.WidgetRetailerDueItem(
+                    id = r.id,
+                    name = r.name,
+                    phone = r.phone,
+                    due = due,
+                    overdueAmount = od?.overdueAmount ?: 0.0,
+                    ageDays = od?.ageDays ?: 0,
+                    blocked = r.id in blockedSet
+                )
+            }
+        }.sortedByDescending { it.due }
+
+        val overdueItems = overdue.map { o ->
+            com.example.widget.WidgetRetailerDueItem(
+                id = o.id,
+                name = o.name,
+                phone = o.phone,
+                due = o.totalDue,
+                overdueAmount = o.overdueAmount,
+                ageDays = o.ageDays,
+                blocked = o.id in blockedSet
+            )
+        }
+
+        val targetSalesmen = if (user.isAdmin) {
+            users.filter { it.role == "salesman" && it.active }
+        } else {
+            users.filter { it.id == user.id }
+        }
+        val salesmenCash = targetSalesmen.map { s ->
+            val sSales = sales.filter { it.salesmanId == s.id }
+            val sPay = payments.filter { it.salesmanId == s.id }
+            val sDep = deposits.filter { it.salesmanId == s.id }
+            val sMov = movements.filter { it.salesmanId == s.id }
+            val cash = sSales.sumOf { it.paid } + sPay.sumOf { it.amount } - sDep.sumOf { it.amount }
+            val held = sMov.sumOf { if (it.kind == "issue") it.qty else -it.qty }
+            com.example.widget.WidgetSalesmanCashItem(
+                id = s.id,
+                fullName = s.fullName,
+                phone = s.phone,
+                salesTotal = sSales.sumOf { it.total },
+                deposited = sDep.sumOf { it.amount },
+                cashInHand = cash,
+                heldQty = held
+            )
+        }.sortedByDescending { it.cashInHand }
+
+        return com.example.widget.WidgetSnapshot(
+            signedIn = true,
+            userName = user.fullName,
+            isAdmin = user.isAdmin,
+            canSell = user.isAdmin || user.permissions.sales,
+            canCollectPayment = user.isAdmin || user.permissions.collectPayment,
+            lang = lang,
+            businessName = biz.name,
+            todaySales = todaySales,
+            monthSales = monthSales,
+            totalCollected = salesPaid + paymentSum,
+            cashInHand = salesPaid + paymentSum - depositedSum,
+            totalRetailerDue = (salesTotal - salesPaid - paymentSum).coerceAtLeast(0.0),
+            overdueTotal = overdue.sumOf { it.overdueAmount },
+            overdueCount = overdueItems.size,
+            warehouseQty = warehouseQty,
+            heldQty = heldQty,
+            lowStockCount = lowStockList.size,
+            dueRetailers = dueRetailers,
+            overdueRetailers = overdueItems,
+            stockItems = topStockList,
+            lowStockItems = lowStockList,
+            salesmenCash = salesmenCash,
+            updatedAtMillis = now
+        )
+    }
+
+    private fun parseTimestamp(raw: Any?): Long {
+        return when (raw) {
+            is Number -> raw.toLong()
+            is String -> runCatching { Instant.parse(raw).toEpochMilli() }.getOrElse { System.currentTimeMillis() }
+            else -> System.currentTimeMillis()
+        }
+    }
+}

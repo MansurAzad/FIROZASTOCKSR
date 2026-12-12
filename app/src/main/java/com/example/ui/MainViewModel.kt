@@ -1,0 +1,508 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.BusinessAuditEntity
+import com.example.data.local.DepositEntity
+import com.example.data.local.ImeiUnitEntity
+import com.example.data.local.ProductEntity
+import com.example.data.local.RetailerEntity
+import com.example.data.local.RetailerPaymentEntity
+import com.example.data.local.SaleEntity
+import com.example.data.local.StockMovementEntity
+import com.example.data.local.StockReceiptEntity
+import com.example.data.local.SupplierPaymentEntity
+import com.example.data.local.UserEntity
+import com.example.data.repository.FirozaRepository
+import com.example.domain.ActionPermissions
+import com.example.domain.BackupSummary
+import com.example.domain.BusinessInfo
+import com.example.domain.CartLine
+import com.example.domain.CurrentUser
+import com.example.domain.DashboardInsights
+import com.example.domain.DealerRiskRow
+import com.example.domain.ImeiCheckResult
+import com.example.domain.ProductStockRow
+import com.example.domain.ReceiptItemLine
+import com.example.domain.RecordUpdateValues
+import com.example.domain.RetailerBalanceRow
+import com.example.domain.RetailerLedgerEntry
+import com.example.domain.SalesmanDashboardRow
+import com.example.domain.SalesmanSummaryData
+import com.example.domain.SupplierBalanceRow
+import com.example.domain.SupplierLedgerEntry
+import com.example.i18n.AppLang
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface UiEvent {
+    data class ShowMessage(val message: String, val isError: Boolean = false) : UiEvent
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(
+    private val repo: FirozaRepository,
+    private val onWidgetsInvalidated: () -> Unit = {}
+) : ViewModel() {
+
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _lastBackupSummary = MutableStateFlow<BackupSummary?>(null)
+    val lastBackupSummary: StateFlow<BackupSummary?> = _lastBackupSummary.asStateFlow()
+
+    val lang: StateFlow<AppLang> = repo.langFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), AppLang.BN
+    )
+
+    val businessInfo: StateFlow<BusinessInfo> = repo.businessInfoFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), BusinessInfo.DEFAULT
+    )
+
+    val currentUser: StateFlow<CurrentUser?> = repo.currentUserFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), null
+    )
+
+    val allUsers: StateFlow<List<UserEntity>> = repo.allUsersFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allProducts: StateFlow<List<ProductEntity>> = repo.allProductsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val productStockRows: StateFlow<List<ProductStockRow>> = repo.observeProductStockRows().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allImeis: StateFlow<List<ImeiUnitEntity>> = repo.allImeisFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allRetailers: StateFlow<List<RetailerEntity>> = repo.allRetailersFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allSales: StateFlow<List<SaleEntity>> = repo.allSalesFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allMovements: StateFlow<List<StockMovementEntity>> = repo.allMovementsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allRetailerPayments: StateFlow<List<RetailerPaymentEntity>> = repo.allRetailerPaymentsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allSupplierPayments: StateFlow<List<SupplierPaymentEntity>> = repo.allSupplierPaymentsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allStockReceipts: StateFlow<List<StockReceiptEntity>> = repo.allStockReceiptsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allDeposits: StateFlow<List<DepositEntity>> = repo.allDepositsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val auditLogs: StateFlow<List<BusinessAuditEntity>> = repo.auditFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val accessHistory: StateFlow<List<BusinessAuditEntity>> = repo.accessHistoryFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val dashboardInsights: StateFlow<DashboardInsights?> = currentUser.flatMapLatest { user ->
+        if (user == null || !user.active) flowOf(null)
+        else repo.observeDashboardInsights(user)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val salesmanDashboardRows: StateFlow<List<SalesmanDashboardRow>> = repo.observeSalesmanDashboardRows()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val retailerBalances: StateFlow<List<RetailerBalanceRow>> = currentUser.flatMapLatest { user ->
+        if (user == null || !user.active) flowOf(emptyList())
+        else repo.observeRetailerBalances(user)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val dealerRisks: StateFlow<List<DealerRiskRow>> = repo.observeDealerRisks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun observeSalesmanSummary(salesmanId: String): Flow<SalesmanSummaryData> =
+        repo.observeSalesmanSummary(salesmanId)
+
+    fun observeRetailerLedger(retailerId: String, fromDate: String, toDate: String): Flow<List<RetailerLedgerEntry>> =
+        repo.observeRetailerLedger(retailerId, fromDate, toDate)
+
+    fun observeSupplierBalances(fromDate: String, toDate: String): Flow<List<SupplierBalanceRow>> =
+        repo.observeSupplierBalances(fromDate, toDate)
+
+    fun observeSupplierLedger(supplier: String, fromDate: String, toDate: String): Flow<List<SupplierLedgerEntry>> =
+        repo.observeSupplierLedger(supplier, fromDate, toDate)
+
+    suspend fun checkImei(imei: String, mode: String, salesmanId: String): ImeiCheckResult =
+        repo.checkImei(imei, mode, salesmanId)
+
+    suspend fun getProductReceipts(productId: String): List<StockReceiptEntity> =
+        repo.getProductReceipts(productId)
+
+    suspend fun getSaleReceiptItems(saleId: String): List<ReceiptItemLine> =
+        repo.getSaleReceiptItems(saleId)
+
+    fun setLang(newLang: AppLang) {
+        viewModelScope.launch {
+            repo.setLang(newLang)
+            onWidgetsInvalidated()
+        }
+    }
+
+    fun saveBusinessInfo(info: BusinessInfo, onSuccess: () -> Unit = {}) {
+        runAction("Saved", onSuccess) {
+            repo.saveBusinessInfo(info)
+        }
+    }
+
+    fun signIn(email: String, password: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repo.signIn(email, password)
+                onWidgetsInvalidated()
+            } catch (e: Exception) {
+                onError(e.message ?: "Sign in failed")
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            repo.signOut()
+            onWidgetsInvalidated()
+        }
+    }
+
+    fun updatePassword(newPassword: String, successMsg: String, onDone: () -> Unit = {}) {
+        val uid = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.updatePassword(uid, newPassword)
+        }
+    }
+
+    fun createSalesman(
+        fullName: String,
+        phone: String?,
+        email: String,
+        password: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.createSalesman(actorId, fullName, phone, email, password)
+        }
+    }
+
+    fun addProduct(
+        name: String,
+        model: String?,
+        sellingPrice: Double,
+        isSmartphone: Boolean,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.addProduct(actorId, name, model, sellingPrice, isSmartphone)
+        }
+    }
+
+    fun updateLowStockThreshold(productId: String, threshold: Int, successMsg: String) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg) {
+            repo.updateLowStockThreshold(actorId, productId, threshold)
+        }
+    }
+
+    fun receiveStock(
+        productId: String,
+        imeis: List<String>,
+        quantity: Int,
+        supplier: String,
+        purchaseReference: String,
+        batchReference: String?,
+        unitCost: Double,
+        receivedOn: String,
+        note: String?,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.receiveStock(
+                actorId, productId, imeis, quantity, supplier, purchaseReference,
+                batchReference, unitCost, receivedOn, note
+            )
+        }
+    }
+
+    fun issueStock(salesmanId: String, cart: List<CartLine>, successMsg: String, onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.issueStock(actorId, salesmanId, cart)
+        }
+    }
+
+    fun recordSale(
+        retailerId: String,
+        cart: List<CartLine>,
+        paid: Double,
+        successMsg: String,
+        salesmanId: String? = null,
+        onSaleCreated: (String) -> Unit
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val saleId = repo.recordSale(actorId, retailerId, cart, paid, salesmanId)
+                onWidgetsInvalidated()
+                _events.emit(UiEvent.ShowMessage(successMsg, false))
+                onSaleCreated(saleId)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Error", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun returnStock(
+        salesmanId: String,
+        cart: List<CartLine>,
+        damaged: Boolean,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.returnStock(actorId, salesmanId, cart, damaged)
+        }
+    }
+
+    fun addRetailer(
+        name: String,
+        phone: String?,
+        address: String?,
+        salesmanId: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.addRetailer(actorId, name, phone, address, salesmanId)
+        }
+    }
+
+    fun collectRetailerPayment(
+        retailerId: String,
+        amount: Double,
+        note: String?,
+        successMsg: String,
+        onPaid: (RetailerPaymentEntity) -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val payment = repo.collectRetailerPayment(actorId, retailerId, amount, note)
+                onWidgetsInvalidated()
+                _events.emit(UiEvent.ShowMessage(successMsg, false))
+                onPaid(payment)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Error", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun recordDeposit(
+        salesmanId: String,
+        amount: Double,
+        note: String?,
+        successMsg: String,
+        onDeposited: (DepositEntity) -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val dep = repo.recordDeposit(actorId, salesmanId, amount, note)
+                onWidgetsInvalidated()
+                _events.emit(UiEvent.ShowMessage(successMsg, false))
+                onDeposited(dep)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Error", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun recordSupplierPayment(
+        supplier: String,
+        amount: Double,
+        note: String?,
+        successMsg: String,
+        onPaid: (SupplierPaymentEntity) -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val pay = repo.recordSupplierPayment(actorId, supplier, amount, note)
+                onWidgetsInvalidated()
+                _events.emit(UiEvent.ShowMessage(successMsg, false))
+                onPaid(pay)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Error", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun assessDealerRisk(successMsg: String) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg) {
+            repo.assessDealerRisk(actorId)
+        }
+    }
+
+    fun setDealerBlock(retailerId: String, blocked: Boolean, successMsg: String) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg) {
+            repo.setDealerBlock(actorId, retailerId, blocked, confirmed = true)
+        }
+    }
+
+    fun manageUserAccess(
+        targetUserId: String,
+        role: String,
+        active: Boolean,
+        permissions: ActionPermissions,
+        reason: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.manageUserAccess(actorId, targetUserId, role, active, permissions, reason, confirmed = true)
+        }
+    }
+
+    fun manageBusinessRecord(
+        table: String,
+        id: String,
+        action: String,
+        values: RecordUpdateValues?,
+        reason: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.manageBusinessRecord(actorId, table, id, action, values, reason)
+        }
+    }
+
+    fun createBackupSnapshot(onReady: (BackupSummary) -> Unit) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val summary = repo.exportBusinessData(actorId)
+                _lastBackupSummary.value = summary
+                onReady(summary)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Backup failed", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun restoreBackup(confirmation: String, backupJson: String, successMsg: String, onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        val safetyId = _lastBackupSummary.value?.backupId ?: ""
+        runAction(successMsg, onDone) {
+            repo.restoreBusinessData(actorId, confirmation, backupJson, safetyId)
+        }
+    }
+
+    fun resetAllData(confirmation: String, successMsg: String, onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        val safetyId = _lastBackupSummary.value?.backupId ?: ""
+        runAction(successMsg, onDone) {
+            repo.resetBusinessData(actorId, confirmation, safetyId)
+        }
+    }
+
+    fun showMessage(message: String, isError: Boolean = false) {
+        viewModelScope.launch {
+            _events.emit(UiEvent.ShowMessage(message, isError))
+        }
+    }
+
+    private fun runAction(
+        successMsg: String,
+        onDone: () -> Unit = {},
+        block: suspend () -> Unit
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                block()
+                onWidgetsInvalidated()
+                if (successMsg.isNotBlank()) {
+                    _events.emit(UiEvent.ShowMessage(successMsg, false))
+                }
+                onDone()
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Operation failed", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    class Factory(
+        private val repo: FirozaRepository,
+        private val onWidgetsInvalidated: () -> Unit = {}
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MainViewModel(repo, onWidgetsInvalidated) as T
+        }
+    }
+}

@@ -1,0 +1,1006 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.ManageAccounts
+import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.i18n.AppLang
+import com.example.i18n.LocalAppLang
+import com.example.i18n.StrKey
+import com.example.i18n.str
+import com.example.ui.MainViewModel
+import com.example.ui.UiEvent
+import com.example.ui.components.BusinessInfoDialog
+import com.example.ui.components.EmptyStateBanner
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ProductsScreen
+import com.example.ui.screens.RetailersScreen
+import com.example.ui.screens.SalesScreen
+import com.example.ui.screens.SalesmenScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SettlementScreen
+import com.example.ui.screens.StockIssueScreen
+import com.example.ui.screens.SupplierDuesScreen
+import com.example.ui.screens.UserAccessScreen
+import com.example.ui.theme.FirozaTheme
+import com.example.widget.WidgetDeepLinks
+import kotlinx.coroutines.flow.flowOf
+
+enum class AppRoute(
+    val key: StrKey,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val adminOnly: Boolean = false
+) {
+    DASHBOARD(StrKey.dashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+    PRODUCTS(StrKey.products, Icons.Filled.Inventory2, Icons.Outlined.Inventory2),
+    STOCK_ISSUE(StrKey.stockIssue, Icons.Filled.LocalShipping, Icons.Outlined.LocalShipping, adminOnly = true),
+    SALES(StrKey.sales, Icons.Filled.PointOfSale, Icons.Outlined.PointOfSale),
+    RETAILERS(StrKey.retailers, Icons.Filled.Storefront, Icons.Outlined.Storefront),
+    SALESMEN(StrKey.salesmen, Icons.Filled.Group, Icons.Outlined.Group, adminOnly = true),
+    SETTLEMENT(StrKey.settlement, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
+    SUPPLIER_DUES(StrKey.supplierDues, Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong, adminOnly = true),
+    USER_ACCESS(StrKey.userAccess, Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts, adminOnly = true),
+    SETTINGS(StrKey.settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+}
+
+private data class NavDeepLinkContext(
+    val retailerId: String? = null,
+    val retailerDueOnly: Boolean = false,
+    val lowStockOnly: Boolean = false,
+    val salesmanId: String? = null,
+    val autoScan: Boolean = false,
+    val nonce: Int = 0
+)
+
+private data class WidgetNavRequest(
+    val routeName: String,
+    val retailerId: String?,
+    val dueOnly: Boolean,
+    val lowStockOnly: Boolean,
+    val salesmanId: String?,
+    val autoScan: Boolean,
+    val id: Long = System.nanoTime()
+)
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: MainViewModel by viewModels {
+        val app = application as FirozaApplication
+        MainViewModel.Factory(app.repository) { app.requestWidgetRefresh() }
+    }
+
+    private var pendingWidgetNav by mutableStateOf<WidgetNavRequest?>(null)
+
+    private fun parseWidgetIntent(intent: Intent?): WidgetNavRequest? {
+        val route = intent?.getStringExtra(WidgetDeepLinks.EXTRA_ROUTE) ?: return null
+        return WidgetNavRequest(
+            routeName = route,
+            retailerId = intent.getStringExtra(WidgetDeepLinks.EXTRA_RETAILER_ID),
+            dueOnly = intent.getBooleanExtra(WidgetDeepLinks.EXTRA_DUE_ONLY, false),
+            lowStockOnly = intent.getBooleanExtra(WidgetDeepLinks.EXTRA_LOW_STOCK_ONLY, false),
+            salesmanId = intent.getStringExtra(WidgetDeepLinks.EXTRA_SALESMAN_ID),
+            autoScan = intent.getBooleanExtra(WidgetDeepLinks.EXTRA_AUTO_SCAN, false)
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        parseWidgetIntent(intent)?.let { pendingWidgetNav = it }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingWidgetNav = parseWidgetIntent(intent)
+        enableEdgeToEdge()
+        setContent {
+            val lang by viewModel.lang.collectAsStateWithLifecycle()
+            val businessInfo by viewModel.businessInfo.collectAsStateWithLifecycle()
+            val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+            val busy by viewModel.busy.collectAsStateWithLifecycle()
+            val snackbarHostState = remember { SnackbarHostState() }
+
+            LaunchedEffect(Unit) {
+                viewModel.events.collect { evt ->
+                    when (evt) {
+                        is UiEvent.ShowMessage -> snackbarHostState.showSnackbar(evt.message)
+                    }
+                }
+            }
+
+            CompositionLocalProvider(LocalAppLang provides lang) {
+                FirozaTheme {
+                    val user = currentUser
+                    if (user == null) {
+                        AuthScreen(
+                            businessInfo = businessInfo,
+                            busy = busy,
+                            onToggleLang = { viewModel.setLang(it) },
+                            onSignIn = { email, password, onErr ->
+                                viewModel.signIn(email, password, onErr)
+                            }
+                        )
+                    } else if (!user.active) {
+                        InactiveAccountScreen(
+                            onSignOut = { viewModel.signOut() }
+                        )
+                    } else {
+                        FirozaMainShell(
+                            viewModel = viewModel,
+                            user = user,
+                            businessInfo = businessInfo,
+                            lang = lang,
+                            busy = busy,
+                            snackbarHostState = snackbarHostState,
+                            pendingWidgetNav = pendingWidgetNav,
+                            onConsumeWidgetNav = { pendingWidgetNav = null }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InactiveAccountScreen(onSignOut: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            EmptyStateBanner(message = str(StrKey.accountDisabled))
+            Button(onClick = onSignOut) {
+                Text(str(StrKey.signOut))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FirozaMainShell(
+    viewModel: MainViewModel,
+    user: com.example.domain.CurrentUser,
+    businessInfo: com.example.domain.BusinessInfo,
+    lang: AppLang,
+    busy: Boolean,
+    snackbarHostState: SnackbarHostState,
+    pendingWidgetNav: WidgetNavRequest?,
+    onConsumeWidgetNav: () -> Unit
+) {
+    val navStack = remember(user.id) { mutableStateListOf(AppRoute.DASHBOARD) }
+    var deepLink by remember(user.id) { mutableStateOf(NavDeepLinkContext()) }
+    var showMoreSheet by remember { mutableStateOf(false) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+    var showBusinessDialog by remember { mutableStateOf(false) }
+
+    val allowedRoutes = remember(user.isAdmin) {
+        AppRoute.entries.filter { !it.adminOnly || user.isAdmin }
+    }
+    val currentRoute = navStack.lastOrNull()?.takeIf { it in allowedRoutes } ?: AppRoute.DASHBOARD
+
+    BackHandler(enabled = navStack.size > 1) {
+        if (navStack.size > 1) {
+            navStack.removeAt(navStack.lastIndex)
+        }
+    }
+
+    fun navigateTo(
+        route: AppRoute,
+        retailerId: String? = null,
+        retailerDueOnly: Boolean = false,
+        lowStockOnly: Boolean = false,
+        salesmanId: String? = null,
+        autoScan: Boolean = false,
+        resetRoot: Boolean = false
+    ) {
+        if (route !in allowedRoutes) return
+        deepLink = NavDeepLinkContext(
+            retailerId = retailerId,
+            retailerDueOnly = retailerDueOnly,
+            lowStockOnly = lowStockOnly,
+            salesmanId = salesmanId,
+            autoScan = autoScan,
+            nonce = deepLink.nonce + 1
+        )
+        if (resetRoot && route == AppRoute.DASHBOARD) {
+            navStack.clear()
+            navStack.add(AppRoute.DASHBOARD)
+        } else if (navStack.lastOrNull() != route) {
+            navStack.removeAll { it == route }
+            navStack.add(route)
+        }
+    }
+
+    LaunchedEffect(pendingWidgetNav, user.id) {
+        val req = pendingWidgetNav ?: return@LaunchedEffect
+        val target = AppRoute.entries.find { it.name == req.routeName }
+            ?.takeIf { it in allowedRoutes }
+            ?: AppRoute.DASHBOARD
+        navigateTo(
+            route = target,
+            retailerId = req.retailerId,
+            retailerDueOnly = req.dueOnly,
+            lowStockOnly = req.lowStockOnly,
+            salesmanId = req.salesmanId,
+            autoScan = req.autoScan,
+            resetRoot = target == AppRoute.DASHBOARD
+        )
+        onConsumeWidgetNav()
+    }
+
+    val primaryBottomTabs = remember(user.isAdmin) {
+        if (user.isAdmin) {
+            listOf(AppRoute.DASHBOARD, AppRoute.PRODUCTS, AppRoute.SALES, AppRoute.RETAILERS)
+        } else {
+            listOf(AppRoute.DASHBOARD, AppRoute.SALES, AppRoute.RETAILERS, AppRoute.SETTLEMENT)
+        }
+    }
+
+    // Core shared flows kept warm across primary operational screens
+    val productRows by viewModel.productStockRows.collectAsStateWithLifecycle()
+    val users by viewModel.allUsers.collectAsStateWithLifecycle()
+    val retailers by viewModel.retailerBalances.collectAsStateWithLifecycle()
+
+    val doneMsg = str(StrKey.done)
+    val pwdUpdatedMsg = str(StrKey.passwordUpdated)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = currentRoute != AppRoute.DASHBOARD) {
+                                        navigateTo(AppRoute.DASHBOARD, resetRoot = true)
+                                    }
+                                    .padding(end = 6.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.firoza_logo),
+                                    contentDescription = businessInfo.name,
+                                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = str(currentRoute.key),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = businessInfo.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = { viewModel.setLang(if (lang == AppLang.BN) AppLang.EN else AppLang.BN) },
+                                modifier = Modifier.testTag("topbar_lang_btn")
+                            ) {
+                                Icon(Icons.Default.Language, contentDescription = str(StrKey.language))
+                            }
+                            IconButton(
+                                onClick = { showBusinessDialog = true },
+                                modifier = Modifier.testTag("topbar_business_btn")
+                            ) {
+                                Icon(Icons.Default.Business, contentDescription = str(StrKey.businessInfo))
+                            }
+                            IconButton(
+                                onClick = { showSignOutDialog = true },
+                                modifier = Modifier.testTag("topbar_signout_btn")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = str(StrKey.signOut))
+                            }
+                        }
+                    )
+                    AnimatedVisibility(visible = busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                        )
+                    }
+                }
+            },
+            bottomBar = {
+                if (!useRail) {
+                    FirozaBottomNavBar(
+                        tabs = primaryBottomTabs,
+                        currentRoute = currentRoute,
+                        onSelectRoute = { route ->
+                            navigateTo(route, resetRoot = route == AppRoute.DASHBOARD)
+                        },
+                        onOpenMore = { showMoreSheet = true }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                if (useRail) {
+                    NavigationRail(
+                        modifier = Modifier.fillMaxHeight(),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        allowedRoutes.forEach { route ->
+                            val selected = currentRoute == route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTo(route, resetRoot = route == AppRoute.DASHBOARD) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                        contentDescription = str(route.key)
+                                    )
+                                },
+                                label = { Text(str(route.key), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.testTag("rail_nav_${route.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = currentRoute,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.985f, animationSpec = tween(180)))
+                                .togetherWith(fadeOut(tween(110)))
+                        },
+                        label = "route_transition"
+                    ) { route ->
+                        when (route) {
+                            AppRoute.DASHBOARD -> {
+                                val dashboardInsights by viewModel.dashboardInsights.collectAsStateWithLifecycle()
+                                val salesmanRows by viewModel.salesmanDashboardRows.collectAsStateWithLifecycle()
+                                val dealerRisks by viewModel.dealerRisks.collectAsStateWithLifecycle()
+                                val selfSummary by remember(user.id, user.isAdmin) {
+                                    if (user.isAdmin) flowOf(null) else viewModel.observeSalesmanSummary(user.id)
+                                }.collectAsState(initial = null)
+
+                                DashboardScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    insights = dashboardInsights,
+                                    salesmanRows = salesmanRows,
+                                    selfSummary = selfSummary,
+                                    dealerRisks = dealerRisks,
+                                    busy = busy,
+                                    onAssessRisk = { viewModel.assessDealerRisk(doneMsg) },
+                                    onSetDealerBlock = { id, blocked -> viewModel.setDealerBlock(id, blocked, doneMsg) },
+                                    onNavigateToProducts = { lowOnly ->
+                                        navigateTo(AppRoute.PRODUCTS, lowStockOnly = lowOnly)
+                                    },
+                                    onNavigateToStockIssue = {
+                                        navigateTo(AppRoute.STOCK_ISSUE)
+                                    },
+                                    onNavigateToSales = {
+                                        navigateTo(AppRoute.SALES)
+                                    },
+                                    onNavigateToRetailers = { retId, dueOnly ->
+                                        navigateTo(AppRoute.RETAILERS, retailerId = retId, retailerDueOnly = dueOnly)
+                                    },
+                                    onNavigateToSalesmen = {
+                                        navigateTo(AppRoute.SALESMEN)
+                                    },
+                                    onNavigateToSettlement = { smId ->
+                                        navigateTo(AppRoute.SETTLEMENT, salesmanId = smId)
+                                    },
+                                    onNavigateToSupplierDues = {
+                                        navigateTo(AppRoute.SUPPLIER_DUES)
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) }
+                                )
+                            }
+                            AppRoute.PRODUCTS -> ProductsScreen(
+                                user = user,
+                                businessInfo = businessInfo,
+                                products = productRows,
+                                busy = busy,
+                                initialLowStockOnly = deepLink.lowStockOnly,
+                                focusNonce = deepLink.nonce,
+                                onAddProduct = { name, model, price, smart ->
+                                    viewModel.addProduct(name, model, price, smart, doneMsg)
+                                },
+                                onUpdateThreshold = { pid, th ->
+                                    viewModel.updateLowStockThreshold(pid, th, doneMsg)
+                                },
+                                onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                onReceiveStock = { pid, ims, qty, sup, purRef, batchRef, cost, dt, note ->
+                                    viewModel.receiveStock(pid, ims, qty, sup, purRef, batchRef, cost, dt, note, doneMsg)
+                                },
+                                onLoadReceipts = { pid -> viewModel.getProductReceipts(pid) },
+                                onManageRecord = { table, id, act, vals, reason ->
+                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                },
+                                onNavigateToStockIssue = { navigateTo(AppRoute.STOCK_ISSUE) },
+                                onShowToast = { viewModel.showMessage(it) }
+                            )
+                            AppRoute.STOCK_ISSUE -> StockIssueScreen(
+                                users = users,
+                                products = productRows,
+                                busy = busy,
+                                initialSalesmanId = deepLink.salesmanId,
+                                autoStartScan = deepLink.autoScan,
+                                focusNonce = deepLink.nonce,
+                                onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                onConfirmIssue = { sid, cart, onDone ->
+                                    viewModel.issueStock(sid, cart, doneMsg, onDone)
+                                }
+                            )
+                            AppRoute.SALES -> SalesScreen(
+                                user = user,
+                                businessInfo = businessInfo,
+                                retailers = retailers,
+                                users = users,
+                                products = productRows,
+                                busy = busy,
+                                initialRetailerId = deepLink.retailerId,
+                                initialSalesmanId = deepLink.salesmanId,
+                                autoStartScan = deepLink.autoScan,
+                                focusNonce = deepLink.nonce,
+                                observeSummary = { sid -> viewModel.observeSalesmanSummary(sid) },
+                                onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                onLoadSaleItems = { saleId -> viewModel.getSaleReceiptItems(saleId) },
+                                onConfirmSale = { rid, sid, cart, paid, onCreated ->
+                                    viewModel.recordSale(rid, cart, paid, doneMsg, sid, onCreated)
+                                },
+                                onNavigateToStockIssue = { sid ->
+                                    navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid)
+                                }
+                            )
+                            AppRoute.RETAILERS -> RetailersScreen(
+                                user = user,
+                                businessInfo = businessInfo,
+                                retailers = retailers,
+                                users = users,
+                                busy = busy,
+                                initialRetailerId = deepLink.retailerId,
+                                initialDueOnly = deepLink.retailerDueOnly,
+                                focusNonce = deepLink.nonce,
+                                observeLedger = { rid, f, t -> viewModel.observeRetailerLedger(rid, f, t) },
+                                onLoadSaleItems = { sid -> viewModel.getSaleReceiptItems(sid) },
+                                onAddRetailer = { n, p, a, sm -> viewModel.addRetailer(n, p, a, sm, doneMsg) },
+                                onCollectPayment = { rid, amt, note, onPaid ->
+                                    viewModel.collectRetailerPayment(rid, amt, note, doneMsg, onPaid)
+                                },
+                                onManageRecord = { table, id, act, vals, reason ->
+                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                },
+                                onStartSale = { retId ->
+                                    navigateTo(AppRoute.SALES, retailerId = retId)
+                                },
+                                onShowToast = { viewModel.showMessage(it) }
+                            )
+                            AppRoute.SALESMEN -> SalesmenScreen(
+                                users = users,
+                                busy = busy,
+                                observeSummary = { sid -> viewModel.observeSalesmanSummary(sid) },
+                                onCreateSalesman = { n, p, e, pwd ->
+                                    viewModel.createSalesman(n, p, e, pwd, doneMsg)
+                                },
+                                onManageRecord = { table, id, act, vals, reason ->
+                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                },
+                                onNavigateToUserAccess = { navigateTo(AppRoute.USER_ACCESS) },
+                                onNavigateToSettlement = { sid -> navigateTo(AppRoute.SETTLEMENT, salesmanId = sid) },
+                                onNavigateToStockIssue = { sid -> navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid) },
+                                onShowToast = { viewModel.showMessage(it) }
+                            )
+                            AppRoute.SETTLEMENT -> {
+                                val deposits by viewModel.allDeposits.collectAsStateWithLifecycle()
+                                SettlementScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    users = users,
+                                    products = productRows,
+                                    deposits = deposits,
+                                    busy = busy,
+                                    initialSalesmanId = deepLink.salesmanId,
+                                    focusNonce = deepLink.nonce,
+                                    observeSummary = { sid -> viewModel.observeSalesmanSummary(sid) },
+                                    onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                    onReturnStock = { sid, cart, dmg, onDone ->
+                                        viewModel.returnStock(sid, cart, dmg, doneMsg, onDone)
+                                    },
+                                    onRecordDeposit = { sid, amt, note, onDep ->
+                                        viewModel.recordDeposit(sid, amt, note, doneMsg, onDep)
+                                    },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) }
+                                )
+                            }
+                            AppRoute.SUPPLIER_DUES -> SupplierDuesScreen(
+                                user = user,
+                                businessInfo = businessInfo,
+                                busy = busy,
+                                observeBalances = { f, t -> viewModel.observeSupplierBalances(f, t) },
+                                observeLedger = { s, f, t -> viewModel.observeSupplierLedger(s, f, t) },
+                                onPaySupplier = { s, amt, note, onPaid ->
+                                    viewModel.recordSupplierPayment(s, amt, note, doneMsg, onPaid)
+                                },
+                                onManageRecord = { table, id, act, vals, reason ->
+                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                },
+                                onShowToast = { viewModel.showMessage(it) }
+                            )
+                            AppRoute.USER_ACCESS -> {
+                                val accessHistory by viewModel.accessHistory.collectAsStateWithLifecycle()
+                                UserAccessScreen(
+                                    currentUser = user,
+                                    users = users,
+                                    accessHistory = accessHistory,
+                                    busy = busy,
+                                    onManageUserAccess = { uid, role, active, perms, reason ->
+                                        viewModel.manageUserAccess(uid, role, active, perms, reason, doneMsg)
+                                    }
+                                )
+                            }
+                            AppRoute.SETTINGS -> {
+                                val sales by viewModel.allSales.collectAsStateWithLifecycle()
+                                val movements by viewModel.allMovements.collectAsStateWithLifecycle()
+                                val retailerPayments by viewModel.allRetailerPayments.collectAsStateWithLifecycle()
+                                val deposits by viewModel.allDeposits.collectAsStateWithLifecycle()
+                                val supplierPayments by viewModel.allSupplierPayments.collectAsStateWithLifecycle()
+                                val stockReceipts by viewModel.allStockReceipts.collectAsStateWithLifecycle()
+                                val imeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+                                val lastBackupSummary by viewModel.lastBackupSummary.collectAsStateWithLifecycle()
+
+                                SettingsScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    lastBackupSummary = lastBackupSummary,
+                                    sales = sales,
+                                    movements = movements,
+                                    retailerPayments = retailerPayments,
+                                    deposits = deposits,
+                                    supplierPayments = supplierPayments,
+                                    stockReceipts = stockReceipts,
+                                    imeis = imeis,
+                                    auditLogs = auditLogs,
+                                    busy = busy,
+                                    onSetLang = { viewModel.setLang(it) },
+                                    onSaveBusinessInfo = { viewModel.saveBusinessInfo(it) },
+                                    onUpdatePassword = { viewModel.updatePassword(it, pwdUpdatedMsg) },
+                                    onCreateBackupSnapshot = { onReady -> viewModel.createBackupSnapshot(onReady) },
+                                    onRestoreBackup = { phrase, json, onDone ->
+                                        viewModel.restoreBackup(phrase, json, doneMsg, onDone)
+                                    },
+                                    onResetAll = { phrase, onDone ->
+                                        viewModel.resetAllData(phrase, doneMsg, onDone)
+                                    },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = str(StrKey.menu),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${user.fullName} · ${if (user.isAdmin) str(StrKey.ownerRole) else str(StrKey.salesmanRole)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.clickable {
+                            viewModel.setLang(if (lang == AppLang.BN) AppLang.EN else AppLang.BN)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Language,
+                                contentDescription = str(StrKey.language),
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = if (lang == AppLang.BN) "EN" else "বাংলা",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
+                allowedRoutes.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { route ->
+                            val selected = currentRoute == route
+                            Surface(
+                                onClick = {
+                                    navigateTo(route, resetRoot = route == AppRoute.DASHBOARD)
+                                    showMoreSheet = false
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("sheet_nav_${route.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surface
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                            contentDescription = str(route.key),
+                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(8.dp).size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = str(route.key),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+
+    if (showSignOutDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutDialog = false },
+            title = { Text(str(StrKey.signOutPendingTitle)) },
+            text = { Text(str(StrKey.signOutPendingBody)) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        showSignOutDialog = false
+                        viewModel.signOut()
+                    },
+                    modifier = Modifier.testTag("confirm_signout_btn")
+                ) { Text(str(StrKey.signOutAnyway)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutDialog = false }) { Text(str(StrKey.cancel)) }
+            }
+        )
+    }
+
+    if (showBusinessDialog) {
+        BusinessInfoDialog(
+            initial = businessInfo,
+            onDismiss = { showBusinessDialog = false },
+            onSave = { info ->
+                viewModel.saveBusinessInfo(info) { showBusinessDialog = false }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FirozaBottomNavBar(
+    tabs: List<AppRoute>,
+    currentRoute: AppRoute,
+    onSelectRoute: (AppRoute) -> Unit,
+    onOpenMore: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { route ->
+                    val selected = currentRoute == route
+                    BottomNavItemCell(
+                        label = str(route.key),
+                        icon = if (selected) route.selectedIcon else route.unselectedIcon,
+                        selected = selected,
+                        onClick = { onSelectRoute(route) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("bottom_nav_${route.name.lowercase()}")
+                    )
+                }
+                val moreSelected = currentRoute !in tabs
+                BottomNavItemCell(
+                    label = str(StrKey.more),
+                    icon = if (moreSelected) Icons.Filled.Apps else Icons.Outlined.Apps,
+                    selected = moreSelected,
+                    onClick = onOpenMore,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("bottom_nav_more")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavItemCell(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(200),
+        label = "nav_pill_bg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "nav_content_color"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "nav_icon_scale"
+    )
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false),
+                onClick = onClick
+            )
+            .minimumInteractiveComponentSize()
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(pillBg)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier
+                    .size(21.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

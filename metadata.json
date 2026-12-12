@@ -1,0 +1,8 @@
+{
+  "name": "Firoza Stock",
+  "description": "Mobile phone distribution management for Firoza Enterprise: IMEI stock tracking, salesman allocation, retailer ledger, supplier dues, and settlement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

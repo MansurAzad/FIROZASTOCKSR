@@ -1,0 +1,359 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface UserDao {
+    @Query("SELECT * FROM users ORDER BY fullName COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<UserEntity>>
+
+    @Query("SELECT * FROM users ORDER BY fullName COLLATE NOCASE ASC")
+    suspend fun getAll(): List<UserEntity>
+
+    @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): UserEntity?
+
+    @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
+    fun observeById(id: String): Flow<UserEntity?>
+
+    @Query("SELECT * FROM users WHERE lower(email) = lower(:email) LIMIT 1")
+    suspend fun getByEmail(email: String): UserEntity?
+
+    @Query("SELECT COUNT(*) FROM users")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(user: UserEntity)
+
+    @Update
+    suspend fun update(user: UserEntity)
+}
+
+@Dao
+interface ProductDao {
+    @Query("SELECT * FROM products ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM products ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<ProductEntity>
+
+    @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ProductEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(product: ProductEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(products: List<ProductEntity>)
+
+    @Update
+    suspend fun update(product: ProductEntity)
+
+    @Query("DELETE FROM products WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM products")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface StockReceiptDao {
+    @Query("SELECT * FROM stock_receipts ORDER BY receivedOn DESC, receiptOrder DESC")
+    fun observeAll(): Flow<List<StockReceiptEntity>>
+
+    @Query("SELECT * FROM stock_receipts WHERE productId = :productId ORDER BY receivedOn DESC, receiptOrder DESC")
+    suspend fun getForProduct(productId: String): List<StockReceiptEntity>
+
+    @Query("SELECT * FROM stock_receipts WHERE productId = :productId AND quantityRemaining > 0 ORDER BY receivedOn ASC, receiptOrder ASC")
+    suspend fun getAvailableFifo(productId: String): List<StockReceiptEntity>
+
+    @Query("SELECT COALESCE(MAX(receiptOrder), 0) FROM stock_receipts")
+    suspend fun maxOrder(): Long
+
+    @Query("SELECT * FROM stock_receipts ORDER BY id ASC")
+    suspend fun getAll(): List<StockReceiptEntity>
+
+    @Query("SELECT * FROM stock_receipts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): StockReceiptEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(receipt: StockReceiptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(receipts: List<StockReceiptEntity>)
+
+    @Update
+    suspend fun update(receipt: StockReceiptEntity)
+
+    @Query("DELETE FROM stock_receipts WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM stock_receipts")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ImeiUnitDao {
+    @Query("SELECT * FROM imei_units ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<ImeiUnitEntity>>
+
+    @Query("SELECT * FROM imei_units ORDER BY id ASC")
+    suspend fun getAll(): List<ImeiUnitEntity>
+
+    @Query("SELECT * FROM imei_units WHERE imei = :imei LIMIT 1")
+    suspend fun getByImei(imei: String): ImeiUnitEntity?
+
+    @Query("SELECT * FROM imei_units WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ImeiUnitEntity?
+
+    @Query("SELECT * FROM imei_units WHERE salesmanId = :salesmanId AND status = 'with_salesman' ORDER BY imei ASC")
+    suspend fun getHeldBySalesman(salesmanId: String): List<ImeiUnitEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(units: List<ImeiUnitEntity>)
+
+    @Update
+    suspend fun update(unit: ImeiUnitEntity)
+
+    @Query("DELETE FROM imei_units WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM imei_units WHERE receiptId = :receiptId")
+    suspend fun deleteByReceiptId(receiptId: String)
+
+    @Query("DELETE FROM imei_units")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface RetailerDao {
+    @Query("SELECT * FROM retailers ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<RetailerEntity>>
+
+    @Query("SELECT * FROM retailers ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<RetailerEntity>
+
+    @Query("SELECT * FROM retailers WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): RetailerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(retailer: RetailerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(retailers: List<RetailerEntity>)
+
+    @Update
+    suspend fun update(retailer: RetailerEntity)
+
+    @Query("DELETE FROM retailers WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM retailers")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface SaleDao {
+    @Query("SELECT * FROM sales ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<SaleEntity>>
+
+    @Query("SELECT * FROM sales ORDER BY id ASC")
+    suspend fun getAll(): List<SaleEntity>
+
+    @Query("SELECT * FROM sales WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SaleEntity?
+
+    @Query("SELECT * FROM sales WHERE retailerId = :retailerId ORDER BY createdAt DESC, id DESC")
+    suspend fun getByRetailer(retailerId: String): List<SaleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(sale: SaleEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(sales: List<SaleEntity>)
+
+    @Update
+    suspend fun update(sale: SaleEntity)
+
+    @Query("DELETE FROM sales WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM sales")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface StockMovementDao {
+    @Query("SELECT * FROM stock_movements ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<StockMovementEntity>>
+
+    @Query("SELECT * FROM stock_movements ORDER BY id ASC")
+    suspend fun getAll(): List<StockMovementEntity>
+
+    @Query("SELECT * FROM stock_movements WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): StockMovementEntity?
+
+    @Query("SELECT * FROM stock_movements WHERE saleId = :saleId")
+    suspend fun getBySaleId(saleId: String): List<StockMovementEntity>
+
+    @Query("SELECT * FROM stock_movements WHERE salesmanId = :salesmanId AND productId = :productId")
+    suspend fun getForSalesmanProduct(salesmanId: String, productId: String): List<StockMovementEntity>
+
+    @Query("SELECT * FROM stock_movements WHERE salesmanId = :salesmanId")
+    suspend fun getForSalesman(salesmanId: String): List<StockMovementEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(movement: StockMovementEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(movements: List<StockMovementEntity>)
+
+    @Query("DELETE FROM stock_movements WHERE saleId = :saleId")
+    suspend fun deleteBySaleId(saleId: String)
+
+    @Query("DELETE FROM stock_movements WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM stock_movements")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface RetailerPaymentDao {
+    @Query("SELECT * FROM retailer_payments ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<RetailerPaymentEntity>>
+
+    @Query("SELECT * FROM retailer_payments ORDER BY id ASC")
+    suspend fun getAll(): List<RetailerPaymentEntity>
+
+    @Query("SELECT * FROM retailer_payments WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): RetailerPaymentEntity?
+
+    @Query("SELECT * FROM retailer_payments WHERE retailerId = :retailerId ORDER BY createdAt DESC, id DESC")
+    suspend fun getByRetailer(retailerId: String): List<RetailerPaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(payment: RetailerPaymentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(payments: List<RetailerPaymentEntity>)
+
+    @Update
+    suspend fun update(payment: RetailerPaymentEntity)
+
+    @Query("DELETE FROM retailer_payments WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM retailer_payments")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface SupplierPaymentDao {
+    @Query("SELECT * FROM supplier_payments ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<SupplierPaymentEntity>>
+
+    @Query("SELECT * FROM supplier_payments ORDER BY id ASC")
+    suspend fun getAll(): List<SupplierPaymentEntity>
+
+    @Query("SELECT * FROM supplier_payments WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SupplierPaymentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(payment: SupplierPaymentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(payments: List<SupplierPaymentEntity>)
+
+    @Update
+    suspend fun update(payment: SupplierPaymentEntity)
+
+    @Query("DELETE FROM supplier_payments WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM supplier_payments")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DepositDao {
+    @Query("SELECT * FROM deposits ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<DepositEntity>>
+
+    @Query("SELECT * FROM deposits ORDER BY id ASC")
+    suspend fun getAll(): List<DepositEntity>
+
+    @Query("SELECT * FROM deposits WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DepositEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(deposit: DepositEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(deposits: List<DepositEntity>)
+
+    @Update
+    suspend fun update(deposit: DepositEntity)
+
+    @Query("DELETE FROM deposits WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM deposits")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DealerRiskDao {
+    @Query("SELECT * FROM dealer_blocks")
+    fun observeBlocks(): Flow<List<DealerBlockEntity>>
+
+    @Query("SELECT * FROM dealer_blocks ORDER BY retailerId ASC")
+    suspend fun getBlocks(): List<DealerBlockEntity>
+
+    @Query("SELECT * FROM dealer_blocks WHERE retailerId = :retailerId LIMIT 1")
+    suspend fun getBlock(retailerId: String): DealerBlockEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBlock(block: DealerBlockEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllBlocks(blocks: List<DealerBlockEntity>)
+
+    @Query("DELETE FROM dealer_blocks")
+    suspend fun deleteAllBlocks()
+
+    @Query("SELECT * FROM dealer_risk_assessments")
+    fun observeAssessments(): Flow<List<DealerRiskAssessmentEntity>>
+
+    @Query("SELECT * FROM dealer_risk_assessments ORDER BY retailerId ASC")
+    suspend fun getAssessments(): List<DealerRiskAssessmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAssessments(items: List<DealerRiskAssessmentEntity>)
+
+    @Query("DELETE FROM dealer_risk_assessments")
+    suspend fun deleteAllAssessments()
+}
+
+@Dao
+interface AuditAndExportDao {
+    @Query("SELECT * FROM business_audit ORDER BY createdAt DESC LIMIT 100")
+    fun observeAudit(): Flow<List<BusinessAuditEntity>>
+
+    @Query("SELECT * FROM business_audit WHERE action = 'access_change' ORDER BY createdAt DESC LIMIT 50")
+    fun observeAccessHistory(): Flow<List<BusinessAuditEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAudit(entry: BusinessAuditEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExport(export: BusinessExportEntity)
+
+    @Query("SELECT * FROM business_exports WHERE id = :id AND actor = :actor LIMIT 1")
+    suspend fun getExport(id: String, actor: String): BusinessExportEntity?
+}

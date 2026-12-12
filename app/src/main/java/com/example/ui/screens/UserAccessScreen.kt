@@ -1,0 +1,334 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.local.BusinessAuditEntity
+import com.example.data.local.UserEntity
+import com.example.domain.ActionPermissions
+import com.example.domain.CurrentUser
+import com.example.i18n.StrKey
+import com.example.i18n.str
+import com.example.ui.components.EmptyStateBanner
+import com.example.ui.components.FirozaSectionCard
+import com.example.ui.components.StatCard
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalSemanticColors
+import com.example.util.Formatters
+
+@Composable
+fun UserAccessScreen(
+    currentUser: CurrentUser,
+    users: List<UserEntity>,
+    accessHistory: List<BusinessAuditEntity>,
+    busy: Boolean,
+    onManageUserAccess: (
+        targetUserId: String,
+        role: String,
+        active: Boolean,
+        permissions: ActionPermissions,
+        reason: String
+    ) -> Unit
+) {
+    val semantic = LocalSemanticColors.current
+    var search by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf("all") } // "all" | "admin" | "salesman" | "inactive"
+    var editTarget by remember { mutableStateOf<UserEntity?>(null) }
+
+    val filtered = remember(users, search, filterMode) {
+        val q = search.trim().lowercase()
+        users.filter { u ->
+            val matchQ = q.isEmpty() || u.fullName.lowercase().contains(q) ||
+                u.email.lowercase().contains(q) ||
+                (u.phone?.lowercase()?.contains(q) == true)
+            val matchFilter = when (filterMode) {
+                "admin" -> u.role == "admin"
+                "salesman" -> u.role == "salesman"
+                "inactive" -> !u.active
+                else -> true
+            }
+            matchQ && matchFilter
+        }
+    }
+
+    val ownerCount = remember(users) { users.count { it.role == "admin" && it.active } }
+    val activeCount = remember(users) { users.count { it.active } }
+    val userById = remember(users) { users.associateBy { it.id } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard(label = str(StrKey.totalUsers), value = "${users.size}", modifier = Modifier.weight(1f))
+                StatCard(label = str(StrKey.ownerRole), value = "$ownerCount", modifier = Modifier.weight(1f))
+                StatCard(label = str(StrKey.active), value = "$activeCount", highlightColor = semantic.success, modifier = Modifier.weight(1f))
+            }
+
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text(str(StrKey.accessSearch)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("access_search_input")
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = filterMode == "all", onClick = { filterMode = "all" }, label = { Text(str(StrKey.allUsers)) })
+                FilterChip(selected = filterMode == "admin", onClick = { filterMode = "admin" }, label = { Text(str(StrKey.ownerRole)) })
+                FilterChip(selected = filterMode == "salesman", onClick = { filterMode = "salesman" }, label = { Text(str(StrKey.salesmanRole)) })
+                FilterChip(selected = filterMode == "inactive", onClick = { filterMode = "inactive" }, label = { Text(str(StrKey.inactive)) })
+            }
+
+            if (filtered.isEmpty()) {
+                EmptyStateBanner(message = str(StrKey.noData))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    filtered.forEach { u ->
+                        val isSelf = u.id == currentUser.id
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = u.fullName + if (isSelf) " (${str(StrKey.currentUser)})" else "",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = listOfNotNull(u.email, u.phone).joinToString(" • "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        StatusPill(
+                                            text = if (u.role == "admin") str(StrKey.ownerRole) else str(StrKey.salesmanRole),
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        StatusPill(
+                                            text = if (u.active) str(StrKey.active) else str(StrKey.inactive),
+                                            containerColor = if (u.active) semantic.successContainer else MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = if (u.active) semantic.success else MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+
+                                val permSummary = if (u.role == "admin") {
+                                    "${str(StrKey.allData)} (${str(StrKey.ownerRole)})"
+                                } else {
+                                    listOfNotNull(
+                                        if (u.permSales) str(StrKey.sales) else null,
+                                        if (u.permReturns) str(StrKey.returnGoods) else null,
+                                        if (u.permRetailerManage) str(StrKey.retailers) else null,
+                                        if (u.permCollectPayment) str(StrKey.collectPayment) else null
+                                    ).joinToString(" • ").ifBlank { str(StrKey.inactive) }
+                                }
+                                Text(
+                                    text = "${str(StrKey.permissions)}: $permSummary",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                OutlinedButton(
+                                    onClick = { editTarget = u },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().testTag("manage_access_btn_${u.id}")
+                                ) {
+                                    Icon(Icons.Default.ManageAccounts, contentDescription = null)
+                                    Spacer(Modifier.padding(start = 6.dp))
+                                    Text(str(StrKey.manageAccess))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            FirozaSectionCard(title = str(StrKey.accessHistory)) {
+                if (accessHistory.isEmpty()) {
+                    EmptyStateBanner(message = str(StrKey.noData))
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        accessHistory.take(15).forEachIndexed { idx, h ->
+                            if (idx > 0) HorizontalDivider()
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Text(
+                                    text = "${userById[h.entityId]?.fullName ?: h.entityId ?: "-"} · ${h.reason ?: ""}",
+                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = "${Formatters.formatDateTime(h.createdAt)} • ${userById[h.actor]?.fullName ?: h.actor}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    editTarget?.let { target ->
+        val isSelf = target.id == currentUser.id
+        var role by remember(target.id) { mutableStateOf(target.role) }
+        var active by remember(target.id) { mutableStateOf(target.active) }
+        var pSales by remember(target.id) { mutableStateOf(target.permSales) }
+        var pReturns by remember(target.id) { mutableStateOf(target.permReturns) }
+        var pRet by remember(target.id) { mutableStateOf(target.permRetailerManage) }
+        var pPay by remember(target.id) { mutableStateOf(target.permCollectPayment) }
+        var reason by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { editTarget = null },
+            title = { Text("${str(StrKey.manageAccess)} · ${target.fullName}") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(str(StrKey.accessConfirm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isSelf) {
+                        Text(str(StrKey.selfProtected), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+
+                    Text(str(StrKey.role), fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = role == "admin", onClick = { role = "admin" }, enabled = !isSelf)
+                        Text(str(StrKey.ownerRole))
+                        Spacer(Modifier.padding(horizontal = 8.dp))
+                        RadioButton(selected = role == "salesman", onClick = { role = "salesman" }, enabled = !isSelf)
+                        Text(str(StrKey.salesmanRole))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(str(StrKey.active))
+                        Switch(checked = active, onCheckedChange = { active = it }, enabled = !isSelf)
+                    }
+
+                    if (role == "salesman") {
+                        HorizontalDivider()
+                        Text(str(StrKey.permissions), fontWeight = FontWeight.SemiBold)
+                        PermissionToggleRow(str(StrKey.sales), pSales) { pSales = it }
+                        PermissionToggleRow(str(StrKey.returnGoods), pReturns) { pReturns = it }
+                        PermissionToggleRow(str(StrKey.retailers), pRet) { pRet = it }
+                        PermissionToggleRow(str(StrKey.collectPayment), pPay) { pPay = it }
+                    }
+
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it; err = null },
+                        label = { Text(str(StrKey.reason)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("access_reason_input")
+                    )
+
+                    if (err != null) {
+                        Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (reason.trim().length < 3) {
+                            err = "Reason must be at least 3 characters"
+                            return@Button
+                        }
+                        onManageUserAccess(
+                            target.id,
+                            role,
+                            active,
+                            ActionPermissions(pSales, pReturns, pRet, pPay),
+                            reason.trim()
+                        )
+                        editTarget = null
+                    },
+                    modifier = Modifier.testTag("access_confirm_btn")
+                ) {
+                    Text(str(StrKey.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editTarget = null }) { Text(str(StrKey.cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PermissionToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
