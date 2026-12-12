@@ -19,11 +19,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.UserEntity
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
@@ -74,6 +78,7 @@ import kotlinx.coroutines.launch
 
 private data class CompletedSaleReceipt(
     val saleId: String,
+    val retailerId: String,
     val retailerName: String,
     val retailerPhone: String?,
     val salesmanName: String,
@@ -89,6 +94,7 @@ fun SalesScreen(
     retailers: List<RetailerBalanceRow>,
     users: List<UserEntity>,
     products: List<ProductStockRow>,
+    imeis: List<ImeiUnitEntity> = emptyList(),
     busy: Boolean,
     initialRetailerId: String? = null,
     initialSalesmanId: String? = null,
@@ -98,7 +104,8 @@ fun SalesScreen(
     onValidateImei: suspend (imei: String, mode: String, salesmanId: String) -> ImeiCheckResult,
     onLoadSaleItems: suspend (String) -> List<ReceiptItemLine>,
     onConfirmSale: (retailerId: String, salesmanId: String?, cart: List<CartLine>, paid: Double, onCreated: (String) -> Unit) -> Unit,
-    onNavigateToStockIssue: (String) -> Unit = {}
+    onNavigateToStockIssue: (String) -> Unit = {},
+    onNavigateToRetailers: (retailerId: String?, dueOnly: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lang = LocalAppLang.current
@@ -173,6 +180,10 @@ fun SalesScreen(
     val heldQtyByProduct = remember(actorSummary) {
         actorSummary?.products?.associate { it.productId to it.hand } ?: emptyMap()
     }
+    val heldImeisByProduct = remember(imeis, effectiveSalesmanId) {
+        imeis.filter { it.status == "with_salesman" && it.salesmanId == effectiveSalesmanId }
+            .groupBy({ it.productId }, { it.imei })
+    }
     val onlyHeldIds = remember(heldQtyByProduct) {
         heldQtyByProduct.filterValues { it > 0 }.keys
     }
@@ -202,46 +213,59 @@ fun SalesScreen(
                     colors = CardDefaults.cardColors(containerColor = semantic.successContainer),
                     border = BorderStroke(1.dp, semantic.success)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = semantic.success)
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(str(StrKey.done), fontWeight = FontWeight.Bold, color = semantic.success)
-                                Text(
-                                    "${rec.retailerName} · ${Formatters.money(rec.total)}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    val items = onLoadSaleItems(rec.saleId)
-                                    PrintAndExport.printSaleInvoice(
-                                        context = context,
-                                        lang = lang,
-                                        business = businessInfo,
-                                        invoiceId = rec.saleId,
-                                        dateMillis = rec.createdAt,
-                                        retailerName = rec.retailerName,
-                                        retailerPhone = rec.retailerPhone,
-                                        salesmanName = rec.salesmanName,
-                                        items = items,
-                                        total = rec.total,
-                                        paid = rec.paid
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = semantic.success)
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(str(StrKey.done), fontWeight = FontWeight.Bold, color = semantic.success)
+                                    Text(
+                                        "${rec.retailerName} · ${Formatters.money(rec.total)}",
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                            },
-                            modifier = Modifier.testTag("sale_print_receipt_btn")
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val items = onLoadSaleItems(rec.saleId)
+                                        PrintAndExport.printSaleInvoice(
+                                            context = context,
+                                            lang = lang,
+                                            business = businessInfo,
+                                            invoiceId = rec.saleId,
+                                            dateMillis = rec.createdAt,
+                                            retailerName = rec.retailerName,
+                                            retailerPhone = rec.retailerPhone,
+                                            salesmanName = rec.salesmanName,
+                                            items = items,
+                                            total = rec.total,
+                                            paid = rec.paid
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("sale_print_receipt_btn")
+                            ) {
+                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.printReceipt))
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigateToRetailers(rec.retailerId, false) },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(str(StrKey.printReceipt))
+                            Text("${str(StrKey.ledger)} · ${rec.retailerName}")
                         }
                     }
                 }
@@ -323,12 +347,40 @@ fun SalesScreen(
                     }
 
                     selectedRetailer?.let { r ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${str(StrKey.due)}: ${Formatters.money(r.due)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (r.due > 0.01) MaterialTheme.colorScheme.error else semantic.success
+                            )
+                            OutlinedButton(
+                                onClick = { onNavigateToRetailers(r.id, false) },
+                                modifier = Modifier.testTag("sale_retailer_ledger_btn")
+                            ) {
+                                Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.ledger))
+                            }
+                        }
                         if (r.blocked) {
                             StatusPill(
                                 text = str(StrKey.blockConfirm),
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.error
                             )
+                            Button(
+                                onClick = { onNavigateToRetailers(r.id, false) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(str(StrKey.collectPayment))
+                            }
                         }
                     }
                 }
@@ -366,6 +418,7 @@ fun SalesScreen(
                         editPrice = true,
                         onlyProductIds = onlyHeldIds,
                         heldQtyByProduct = heldQtyByProduct,
+                        availableImeisByProduct = heldImeisByProduct,
                         autoStartScan = autoStartScan,
                         autoStartNonce = focusNonce
                     )
@@ -380,6 +433,20 @@ fun SalesScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.fillMaxWidth().testTag("sale_paid_input")
                             )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AssistChip(
+                                    onClick = {
+                                        paidText = if (cartTotal % 1.0 == 0.0) cartTotal.toLong().toString()
+                                        else String.format(java.util.Locale.US, "%.2f", cartTotal)
+                                    },
+                                    label = { Text("${str(StrKey.quickPayAllChip)} (${Formatters.money(cartTotal)})") }
+                                )
+                                AssistChip(
+                                    onClick = { paidText = "0" },
+                                    label = { Text(str(StrKey.creditSaleChip)) }
+                                )
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -403,6 +470,7 @@ fun SalesScreen(
                                     onConfirmSale(r.id, if (user.isAdmin) effectiveSalesmanId else null, cart, paidSnap) { saleId ->
                                         lastReceipt = CompletedSaleReceipt(
                                             saleId = saleId,
+                                            retailerId = r.id,
                                             retailerName = r.name,
                                             retailerPhone = r.phone,
                                             salesmanName = smNameSnap,

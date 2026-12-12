@@ -3,8 +3,11 @@ package com.example.ui.components
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +19,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,13 +49,14 @@ import com.example.i18n.str
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DealerRiskSection(
     risks: List<DealerRiskRow>,
     busy: Boolean,
     onAssessRisk: () -> Unit,
     onSetBlock: (retailerId: String, blocked: Boolean) -> Unit,
-    onOpenRetailers: () -> Unit
+    onOpenRetailers: (retailerId: String?) -> Unit
 ) {
     val lang = LocalAppLang.current
     val context = LocalContext.current
@@ -103,7 +108,10 @@ fun DealerRiskSection(
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenRetailers(row.facts.id) }
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
@@ -168,11 +176,19 @@ fun DealerRiskSection(
                                 )
                             }
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                OutlinedButton(
+                                    onClick = { onOpenRetailers(row.facts.id) },
+                                    modifier = Modifier.testTag("risk_ledger_${row.facts.id}")
+                                ) {
+                                    Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(str(StrKey.ledger))
+                                }
                                 if (!row.facts.phone.isNullOrBlank()) {
                                     OutlinedButton(
                                         onClick = {
@@ -209,7 +225,7 @@ fun DealerRiskSection(
                 }
             }
             Spacer(Modifier.padding(top = 6.dp))
-            TextButton(onClick = onOpenRetailers) {
+            TextButton(onClick = { onOpenRetailers(null) }) {
                 Text(str(StrKey.retailers))
             }
         }

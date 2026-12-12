@@ -522,63 +522,88 @@ private fun FirozaMainShell(
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
-                            AppRoute.PRODUCTS -> ProductsScreen(
-                                user = user,
-                                businessInfo = businessInfo,
-                                products = productRows,
-                                busy = busy,
-                                initialLowStockOnly = deepLink.lowStockOnly,
-                                focusNonce = deepLink.nonce,
-                                onAddProduct = { name, model, price, smart ->
-                                    viewModel.addProduct(name, model, price, smart, doneMsg)
-                                },
-                                onUpdateThreshold = { pid, th ->
-                                    viewModel.updateLowStockThreshold(pid, th, doneMsg)
-                                },
-                                onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
-                                onReceiveStock = { pid, ims, qty, sup, purRef, batchRef, cost, dt, note ->
-                                    viewModel.receiveStock(pid, ims, qty, sup, purRef, batchRef, cost, dt, note, doneMsg)
-                                },
-                                onLoadReceipts = { pid -> viewModel.getProductReceipts(pid) },
-                                onManageRecord = { table, id, act, vals, reason ->
-                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
-                                },
-                                onNavigateToStockIssue = { navigateTo(AppRoute.STOCK_ISSUE) },
-                                onShowToast = { viewModel.showMessage(it) }
-                            )
-                            AppRoute.STOCK_ISSUE -> StockIssueScreen(
-                                users = users,
-                                products = productRows,
-                                busy = busy,
-                                initialSalesmanId = deepLink.salesmanId,
-                                autoStartScan = deepLink.autoScan,
-                                focusNonce = deepLink.nonce,
-                                onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
-                                onConfirmIssue = { sid, cart, onDone ->
-                                    viewModel.issueStock(sid, cart, doneMsg, onDone)
-                                }
-                            )
-                            AppRoute.SALES -> SalesScreen(
-                                user = user,
-                                businessInfo = businessInfo,
-                                retailers = retailers,
-                                users = users,
-                                products = productRows,
-                                busy = busy,
-                                initialRetailerId = deepLink.retailerId,
-                                initialSalesmanId = deepLink.salesmanId,
-                                autoStartScan = deepLink.autoScan,
-                                focusNonce = deepLink.nonce,
-                                observeSummary = { sid -> viewModel.observeSalesmanSummary(sid) },
-                                onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
-                                onLoadSaleItems = { saleId -> viewModel.getSaleReceiptItems(saleId) },
-                                onConfirmSale = { rid, sid, cart, paid, onCreated ->
-                                    viewModel.recordSale(rid, cart, paid, doneMsg, sid, onCreated)
-                                },
-                                onNavigateToStockIssue = { sid ->
-                                    navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid)
-                                }
-                            )
+                            AppRoute.PRODUCTS -> {
+                                val allImeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                val stockReceipts by viewModel.allStockReceipts.collectAsStateWithLifecycle()
+                                ProductsScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    products = productRows,
+                                    imeis = allImeis,
+                                    receipts = stockReceipts,
+                                    users = users,
+                                    retailers = retailers,
+                                    busy = busy,
+                                    initialLowStockOnly = deepLink.lowStockOnly,
+                                    focusNonce = deepLink.nonce,
+                                    onAddProduct = { name, model, price, smart ->
+                                        viewModel.addProduct(name, model, price, smart, doneMsg)
+                                    },
+                                    onAddProductsBatch = { drafts ->
+                                        viewModel.addProductsBatch(drafts, doneMsg)
+                                    },
+                                    onUpdateThreshold = { pid, th ->
+                                        viewModel.updateLowStockThreshold(pid, th, doneMsg)
+                                    },
+                                    onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                    onReceiveStock = { pid, ims, qty, sup, purRef, batchRef, cost, dt, note ->
+                                        viewModel.receiveStock(pid, ims, qty, sup, purRef, batchRef, cost, dt, note, doneMsg)
+                                    },
+                                    onLoadReceipts = { pid -> viewModel.getProductReceipts(pid) },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                    },
+                                    onNavigateToStockIssue = { navigateTo(AppRoute.STOCK_ISSUE) },
+                                    onShowToast = { viewModel.showMessage(it) }
+                                )
+                            }
+                            AppRoute.STOCK_ISSUE -> {
+                                val allImeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                StockIssueScreen(
+                                    users = users,
+                                    products = productRows,
+                                    imeis = allImeis,
+                                    busy = busy,
+                                    initialSalesmanId = deepLink.salesmanId,
+                                    autoStartScan = deepLink.autoScan,
+                                    focusNonce = deepLink.nonce,
+                                    onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                    onConfirmIssue = { sid, cart, onDone ->
+                                        viewModel.issueStock(sid, cart, doneMsg, onDone)
+                                    },
+                                    onNavigateToProducts = { navigateTo(AppRoute.PRODUCTS) },
+                                    onNavigateToSales = { sid -> navigateTo(AppRoute.SALES, salesmanId = sid) },
+                                    onNavigateToSettlement = { sid -> navigateTo(AppRoute.SETTLEMENT, salesmanId = sid) }
+                                )
+                            }
+                            AppRoute.SALES -> {
+                                val allImeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                SalesScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    retailers = retailers,
+                                    users = users,
+                                    products = productRows,
+                                    imeis = allImeis,
+                                    busy = busy,
+                                    initialRetailerId = deepLink.retailerId,
+                                    initialSalesmanId = deepLink.salesmanId,
+                                    autoStartScan = deepLink.autoScan,
+                                    focusNonce = deepLink.nonce,
+                                    observeSummary = { sid -> viewModel.observeSalesmanSummary(sid) },
+                                    onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
+                                    onLoadSaleItems = { saleId -> viewModel.getSaleReceiptItems(saleId) },
+                                    onConfirmSale = { rid, sid, cart, paid, onCreated ->
+                                        viewModel.recordSale(rid, cart, paid, doneMsg, sid, onCreated)
+                                    },
+                                    onNavigateToStockIssue = { sid ->
+                                        navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid)
+                                    },
+                                    onNavigateToRetailers = { retId, dueOnly ->
+                                        navigateTo(AppRoute.RETAILERS, retailerId = retId, retailerDueOnly = dueOnly)
+                                    }
+                                )
+                            }
                             AppRoute.RETAILERS -> RetailersScreen(
                                 user = user,
                                 businessInfo = businessInfo,
@@ -615,6 +640,7 @@ private fun FirozaMainShell(
                                 onNavigateToUserAccess = { navigateTo(AppRoute.USER_ACCESS) },
                                 onNavigateToSettlement = { sid -> navigateTo(AppRoute.SETTLEMENT, salesmanId = sid) },
                                 onNavigateToStockIssue = { sid -> navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid) },
+                                onNavigateToSales = { sid -> navigateTo(AppRoute.SALES, salesmanId = sid) },
                                 onShowToast = { viewModel.showMessage(it) }
                             )
                             AppRoute.SETTLEMENT -> {
@@ -639,6 +665,8 @@ private fun FirozaMainShell(
                                     onManageRecord = { table, id, act, vals, reason ->
                                         viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                     },
+                                    onNavigateToSales = { sid -> navigateTo(AppRoute.SALES, salesmanId = sid) },
+                                    onNavigateToStockIssue = { sid -> navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid) },
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
@@ -654,6 +682,7 @@ private fun FirozaMainShell(
                                 onManageRecord = { table, id, act, vals, reason ->
                                     viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                 },
+                                onNavigateToProducts = { navigateTo(AppRoute.PRODUCTS) },
                                 onShowToast = { viewModel.showMessage(it) }
                             )
                             AppRoute.USER_ACCESS -> {

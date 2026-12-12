@@ -90,7 +90,12 @@ private fun SalesmanCashContent(
             val pos = (rawIndex % list.size + list.size) % list.size
             "${pos + 1}/${list.size} · ${I18nDict.get(StrKey.salesmen, s.lang)}"
         } else s.businessName,
-        onHeaderClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "SETTLEMENT"))
+        onHeaderClick = actionStartActivity(
+            WidgetOverlayOps.overlayIntent(
+                context,
+                if (s.isAdmin) WidgetOverlayOps.OP_DEPOSIT else WidgetOverlayOps.OP_RETURN_DAMAGE
+            )
+        )
     ) {
         if (!s.signedIn) {
             SignedOutWidgetState(context, s.lang)
@@ -200,7 +205,11 @@ private fun SalesmanCashContent(
                     valueColor = if (person.cashInHand > 0.01) WidgetPalette.warning else WidgetPalette.success,
                     modifier = GlanceModifier.defaultWeight(),
                     onClick = actionStartActivity(
-                        WidgetDeepLinks.launchIntent(context, "SETTLEMENT", salesmanId = person.id)
+                        WidgetOverlayOps.overlayIntent(
+                            context,
+                            if (s.isAdmin) WidgetOverlayOps.OP_DEPOSIT else WidgetOverlayOps.OP_COLLECT_PAYMENT,
+                            salesmanId = person.id
+                        )
                     )
                 )
                 Spacer(GlanceModifier.width(8.dp))
@@ -209,7 +218,11 @@ private fun SalesmanCashContent(
                     value = Formatters.money(person.salesTotal),
                     modifier = GlanceModifier.defaultWeight(),
                     onClick = actionStartActivity(
-                        WidgetDeepLinks.launchIntent(context, "SALES", salesmanId = person.id)
+                        WidgetOverlayOps.overlayIntent(
+                            context,
+                            WidgetOverlayOps.OP_QUICK_SALE,
+                            salesmanId = person.id
+                        )
                     )
                 )
             }
@@ -225,7 +238,11 @@ private fun SalesmanCashContent(
                         .background(WidgetPalette.primary)
                         .clickable(
                             actionStartActivity(
-                                WidgetDeepLinks.launchIntent(context, "SETTLEMENT", salesmanId = person.id)
+                                WidgetOverlayOps.overlayIntent(
+                                    context,
+                                    if (s.isAdmin) WidgetOverlayOps.OP_DEPOSIT else WidgetOverlayOps.OP_RETURN_DAMAGE,
+                                    salesmanId = person.id
+                                )
                             )
                         )
                         .padding(horizontal = 8.dp),
@@ -233,7 +250,7 @@ private fun SalesmanCashContent(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (bn) "জমা ও ফেরত" else "Settle Cash",
+                        text = if (s.isAdmin) I18nDict.get(StrKey.deposit, s.lang) else I18nDict.get(StrKey.returnGoods, s.lang),
                         maxLines = 1,
                         style = TextStyle(
                             color = WidgetPalette.onPrimary,
@@ -243,38 +260,36 @@ private fun SalesmanCashContent(
                     )
                 }
 
-                if (s.isAdmin) {
-                    Spacer(GlanceModifier.width(8.dp))
-                    Row(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .height(34.dp)
-                            .cornerRadius(12.dp)
-                            .background(WidgetPalette.primaryContainer)
-                            .clickable(
-                                actionStartActivity(
-                                    WidgetDeepLinks.launchIntent(
-                                        context,
-                                        "STOCK_ISSUE",
-                                        salesmanId = person.id,
-                                        autoScan = true
-                                    )
+                Spacer(GlanceModifier.width(8.dp))
+                Row(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .height(34.dp)
+                        .cornerRadius(12.dp)
+                        .background(WidgetPalette.primaryContainer)
+                        .clickable(
+                            actionStartActivity(
+                                WidgetOverlayOps.overlayIntent(
+                                    context,
+                                    if (s.isAdmin) WidgetOverlayOps.OP_STOCK_ISSUE else WidgetOverlayOps.OP_QUICK_SALE,
+                                    salesmanId = person.id,
+                                    autoScan = true
                                 )
                             )
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = I18nDict.get(StrKey.stockIssue, s.lang),
-                            maxLines = 1,
-                            style = TextStyle(
-                                color = WidgetPalette.onPrimaryContainer,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
                         )
-                    }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (s.isAdmin) I18nDict.get(StrKey.stockIssue, s.lang) else I18nDict.get(StrKey.newSale, s.lang),
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = WidgetPalette.onPrimaryContainer,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
                 }
             }
         }

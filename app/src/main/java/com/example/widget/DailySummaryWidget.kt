@@ -89,7 +89,9 @@ private fun DailySummaryContent(context: Context, s: WidgetSnapshot) {
                 )
             }
         },
-        onHeaderClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "DASHBOARD"))
+        onHeaderClick = actionStartActivity(
+            WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_QUICK_SALE)
+        )
     ) {
         if (!s.signedIn) {
             SignedOutWidgetState(context, s.lang)
@@ -103,14 +105,18 @@ private fun DailySummaryContent(context: Context, s: WidgetSnapshot) {
                     value = Formatters.money(s.todaySales),
                     valueColor = WidgetPalette.primary,
                     modifier = GlanceModifier.defaultWeight(),
-                    onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "SALES"))
+                    onClick = actionStartActivity(
+                        WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_QUICK_SALE)
+                    )
                 )
                 Spacer(GlanceModifier.width(8.dp))
                 WidgetStatTile(
                     label = I18nDict.get(StrKey.monthSales, s.lang),
                     value = Formatters.money(s.monthSales),
                     modifier = GlanceModifier.defaultWeight(),
-                    onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "SALES"))
+                    onClick = actionStartActivity(
+                        WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_IMEI_LOOKUP, autoScan = true)
+                    )
                 )
             }
 
@@ -122,7 +128,12 @@ private fun DailySummaryContent(context: Context, s: WidgetSnapshot) {
                     value = Formatters.money(s.cashInHand),
                     valueColor = if (s.cashInHand > 0.01) WidgetPalette.warning else WidgetPalette.success,
                     modifier = GlanceModifier.defaultWeight(),
-                    onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "SETTLEMENT"))
+                    onClick = actionStartActivity(
+                        WidgetOverlayOps.overlayIntent(
+                            context,
+                            if (s.isAdmin) WidgetOverlayOps.OP_DEPOSIT else WidgetOverlayOps.OP_COLLECT_PAYMENT
+                        )
+                    )
                 )
                 Spacer(GlanceModifier.width(8.dp))
                 WidgetStatTile(
@@ -130,7 +141,9 @@ private fun DailySummaryContent(context: Context, s: WidgetSnapshot) {
                     value = Formatters.money(s.totalRetailerDue),
                     valueColor = if (s.totalRetailerDue > 0.01) WidgetPalette.error else WidgetPalette.success,
                     modifier = GlanceModifier.defaultWeight(),
-                    onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "RETAILERS", dueOnly = true))
+                    onClick = actionStartActivity(
+                        WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_COLLECT_PAYMENT)
+                    )
                 )
             }
 
@@ -146,7 +159,15 @@ private fun DailySummaryContent(context: Context, s: WidgetSnapshot) {
                         .height(36.dp)
                         .cornerRadius(12.dp)
                         .background(WidgetPalette.primary)
-                        .clickable(actionStartActivity(WidgetDeepLinks.launchIntent(context, "SALES", autoScan = true)))
+                        .clickable(
+                            actionStartActivity(
+                                WidgetOverlayOps.overlayIntent(
+                                    context,
+                                    WidgetOverlayOps.OP_QUICK_SALE,
+                                    autoScan = true
+                                )
+                            )
+                        )
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -177,13 +198,17 @@ private fun DailySummaryContent(context: Context, s: WidgetSnapshot) {
                         .height(36.dp)
                         .cornerRadius(12.dp)
                         .background(WidgetPalette.primaryContainer)
-                        .clickable(actionStartActivity(WidgetDeepLinks.launchIntent(context, "DASHBOARD")))
+                        .clickable(
+                            actionStartActivity(
+                                WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_COLLECT_PAYMENT)
+                            )
+                        )
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (bn) "বিস্তারিত" else "Open App",
+                        text = I18nDict.get(StrKey.collectPayment, s.lang),
                         maxLines = 1,
                         style = TextStyle(
                             color = WidgetPalette.onPrimaryContainer,

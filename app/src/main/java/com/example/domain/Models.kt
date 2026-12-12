@@ -162,6 +162,14 @@ data class ProductStockRow(
     val lowStockThreshold: Int
 )
 
+data class NewProductDraft(
+    val name: String,
+    val model: String?,
+    val sellingPrice: Double,
+    val isSmartphone: Boolean,
+    val lowStockThreshold: Int = 0
+)
+
 data class CartLine(
     val productId: String,
     val name: String,

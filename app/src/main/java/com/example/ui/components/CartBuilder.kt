@@ -1,28 +1,39 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,23 +41,32 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.CartLine
 import com.example.domain.ImeiCheckResult
 import com.example.domain.ProductStockRow
 import com.example.i18n.StrKey
 import com.example.i18n.str
+import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -61,25 +81,143 @@ fun CartBuilder(
     editPrice: Boolean = false,
     onlyProductIds: Set<String>? = null,
     heldQtyByProduct: Map<String, Int>? = null,
+    availableImeisByProduct: Map<String, List<String>> = emptyMap(),
     autoStartScan: Boolean = false,
     autoStartNonce: Int = 0
 ) {
+    val semantic = LocalSemanticColors.current
     val alreadyImeis = remember(cart) { cart.flatMap { it.imeis }.toSet() }
-    val buttonProducts = remember(products, onlyProductIds) {
-        products.filter { !it.isSmartphone && (onlyProductIds == null || it.id in onlyProductIds) }
-    }
-    var selectedButtonProductId by remember(buttonProducts) {
-        mutableStateOf(buttonProducts.firstOrNull()?.id ?: "")
-    }
-    var buttonDropdownExpanded by remember { mutableStateOf(false) }
-    var buttonQtyText by remember { mutableStateOf("1") }
+    val cartByProductId = remember(cart) { cart.associateBy { it.productId } }
 
-    val selectedButtonProduct = buttonProducts.find { it.id == selectedButtonProductId }
-        ?: buttonProducts.firstOrNull()
+    var catalogSearch by remember { mutableStateOf("") }
+    // 0 = All, 1 = Smartphone, 2 = Button Phone, 3 = Selected only
+    var typeFilter by remember { mutableIntStateOf(0) }
+    val expandedProducts = remember { mutableStateMapOf<String, Boolean>() }
+
+    fun availFor(p: ProductStockRow): Int {
+        return if (heldQtyByProduct != null) {
+            heldQtyByProduct[p.id] ?: 0
+        } else if (p.isSmartphone) {
+            availableImeisByProduct[p.id]?.size ?: p.stockQty
+        } else {
+            p.stockQty
+        }
+    }
+
+    val eligibleProducts = remember(products, onlyProductIds, heldQtyByProduct, availableImeisByProduct, cartByProductId) {
+        products.filter { p ->
+            val allowed = onlyProductIds == null || p.id in onlyProductIds
+            val avail = availFor(p)
+            allowed && (avail > 0 || p.id in cartByProductId)
+        }
+    }
+
+    val filteredCatalog = remember(eligibleProducts, catalogSearch, typeFilter, cartByProductId, availableImeisByProduct) {
+        val q = catalogSearch.trim().lowercase()
+        eligibleProducts.filter { p ->
+            val matchesType = when (typeFilter) {
+                1 -> p.isSmartphone
+                2 -> !p.isSmartphone
+                3 -> p.id in cartByProductId
+                else -> true
+            }
+            val imeiList = availableImeisByProduct[p.id].orEmpty()
+            val matchesSearch = q.isEmpty() ||
+                p.name.lowercase().contains(q) ||
+                (p.model?.lowercase()?.contains(q) == true) ||
+                imeiList.any { it.lowercase().contains(q) }
+            matchesType && matchesSearch
+        }
+    }
+
+    fun addImeiToCart(imei: String, productId: String, productName: String, sellingPrice: Double) {
+        val existing = cart.find { it.productId == productId && it.isSmart }
+        if (existing != null && imei in existing.imeis) return
+        val updated = if (existing != null) {
+            cart.map {
+                if (it.productId == productId && it.isSmart) {
+                    val nextImeis = it.imeis + imei
+                    it.copy(imeis = nextImeis, qty = nextImeis.size)
+                } else it
+            }
+        } else {
+            cart + CartLine(
+                productId = productId,
+                name = productName,
+                isSmart = true,
+                qty = 1,
+                unitPrice = sellingPrice,
+                imeis = listOf(imei)
+            )
+        }
+        onCartChange(updated)
+    }
+
+    fun toggleImei(p: ProductStockRow, imei: String) {
+        val existing = cart.find { it.productId == p.id && it.isSmart }
+        if (existing != null && imei in existing.imeis) {
+            val next = existing.imeis.filter { it != imei }
+            val updated = if (next.isEmpty()) {
+                cart.filterNot { it.productId == p.id && it.isSmart }
+            } else {
+                cart.map {
+                    if (it.productId == p.id && it.isSmart) it.copy(imeis = next, qty = next.size) else it
+                }
+            }
+            onCartChange(updated)
+        } else {
+            addImeiToCart(imei, p.id, p.name, p.sellingPrice)
+        }
+    }
+
+    fun setImeisForProduct(p: ProductStockRow, imeis: List<String>) {
+        val clean = imeis.distinct()
+        val updated = if (clean.isEmpty()) {
+            cart.filterNot { it.productId == p.id && it.isSmart }
+        } else {
+            val existing = cart.find { it.productId == p.id && it.isSmart }
+            if (existing != null) {
+                cart.map {
+                    if (it.productId == p.id && it.isSmart) it.copy(imeis = clean, qty = clean.size) else it
+                }
+            } else {
+                cart + CartLine(
+                    productId = p.id,
+                    name = p.name,
+                    isSmart = true,
+                    qty = clean.size,
+                    unitPrice = p.sellingPrice,
+                    imeis = clean
+                )
+            }
+        }
+        onCartChange(updated)
+    }
+
+    fun setButtonQty(p: ProductStockRow, rawQty: Int) {
+        val maxAvail = availFor(p).coerceAtLeast(0)
+        val clamped = rawQty.coerceIn(0, maxAvail)
+        val existing = cart.find { it.productId == p.id && !it.isSmart }
+        val updated = when {
+            clamped <= 0 -> cart.filterNot { it.productId == p.id && !it.isSmart }
+            existing != null -> cart.map {
+                if (it.productId == p.id && !it.isSmart) it.copy(qty = clamped) else it
+            }
+            else -> cart + CartLine(
+                productId = p.id,
+                name = p.name,
+                isSmart = false,
+                qty = clamped,
+                unitPrice = p.sellingPrice,
+                imeis = emptyList()
+            )
+        }
+        onCartChange(updated)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Smartphone IMEI section
-        FirozaSectionCard(title = str(StrKey.smartphone)) {
+        // Barcode / IMEI scanner panel
+        FirozaSectionCard(title = str(StrKey.scanBarcodeTitle)) {
             ImeiScannerPanel(
                 mode = mode,
                 salesmanId = salesmanId,
@@ -88,121 +226,334 @@ fun CartBuilder(
                 autoStartScan = autoStartScan,
                 autoStartNonce = autoStartNonce,
                 onAccepted = { imei, productId, productName, sellingPrice ->
-                    val existing = cart.find { it.productId == productId && it.isSmart }
-                    val updated = if (existing != null) {
-                        cart.map {
-                            if (it.productId == productId && it.isSmart) {
-                                val nextImeis = it.imeis + imei
-                                it.copy(imeis = nextImeis, qty = nextImeis.size)
-                            } else it
-                        }
-                    } else {
-                        cart + CartLine(
-                            productId = productId,
-                            name = productName,
-                            isSmart = true,
-                            qty = 1,
-                            unitPrice = sellingPrice,
-                            imeis = listOf(imei)
-                        )
-                    }
-                    onCartChange(updated)
+                    addImeiToCart(imei, productId, productName, sellingPrice)
                 }
             )
         }
 
-        // Button-phone quick add section
-        if (buttonProducts.isNotEmpty()) {
-            FirozaSectionCard(title = str(StrKey.buttonPhone)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { buttonDropdownExpanded = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("cart_button_product_dropdown")
+        // Unified multi-product selector list (Smartphones with variants & IMEIs + Button phones with qty steppers)
+        if (eligibleProducts.isNotEmpty()) {
+            FirozaSectionCard(title = str(StrKey.multiSelectCatalog)) {
+                Column(
+                    modifier = Modifier.animateContentSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = catalogSearch,
+                        onValueChange = { catalogSearch = it },
+                        placeholder = { Text(str(StrKey.searchProduct)) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (catalogSearch.isNotEmpty()) {
+                                IconButton(onClick = { catalogSearch = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = str(StrKey.clearAll))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cart_catalog_search_input")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = typeFilter == 0,
+                            onClick = { typeFilter = 0 },
+                            label = { Text("${str(StrKey.allTypes)} (${eligibleProducts.size})") }
+                        )
+                        FilterChip(
+                            selected = typeFilter == 1,
+                            onClick = { typeFilter = 1 },
+                            label = { Text(str(StrKey.smartphone)) }
+                        )
+                        FilterChip(
+                            selected = typeFilter == 2,
+                            onClick = { typeFilter = 2 },
+                            label = { Text(str(StrKey.buttonPhone)) }
+                        )
+                        FilterChip(
+                            selected = typeFilter == 3,
+                            onClick = { typeFilter = 3 },
+                            label = { Text("${str(StrKey.selectedOnly)} (${cart.sumOf { it.qty }})") }
+                        )
+                    }
+
+                    // Batch helper actions: Select All In-Hand (great for SR settlement/return) + Clear Cart
+                    if (mode == "return" || cart.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val label = selectedButtonProduct?.let { p ->
-                                val avail = heldQtyByProduct?.get(p.id) ?: p.stockQty
-                                "${p.name}${if (!p.model.isNullOrBlank()) " (${p.model})" else ""} · ${str(StrKey.stock)}: $avail"
-                            } ?: str(StrKey.selectProduct)
-                            Text(label, modifier = Modifier.weight(1f))
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                        }
-                        DropdownMenu(
-                            expanded = buttonDropdownExpanded,
-                            onDismissRequest = { buttonDropdownExpanded = false }
-                        ) {
-                            buttonProducts.forEach { p ->
-                                val avail = heldQtyByProduct?.get(p.id) ?: p.stockQty
-                                DropdownMenuItem(
-                                    text = {
-                                        Text("${p.name}${if (!p.model.isNullOrBlank()) " (${p.model})" else ""} · $avail · ${Formatters.money(p.sellingPrice)}")
-                                    },
+                            if (mode == "return") {
+                                OutlinedButton(
                                     onClick = {
-                                        selectedButtonProductId = p.id
-                                        buttonDropdownExpanded = false
-                                    }
-                                )
+                                        val allLines = eligibleProducts.mapNotNull { p ->
+                                            val avail = availFor(p)
+                                            if (p.isSmartphone) {
+                                                val ims = availableImeisByProduct[p.id].orEmpty()
+                                                if (ims.isEmpty()) null
+                                                else CartLine(p.id, p.name, true, ims.size, p.sellingPrice, ims)
+                                            } else {
+                                                if (avail <= 0) null
+                                                else CartLine(p.id, p.name, false, avail, p.sellingPrice, emptyList())
+                                            }
+                                        }
+                                        onCartChange(allLines)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .testTag("cart_select_all_held_btn")
+                                ) {
+                                    Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(str(StrKey.selectAllHeld), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (cart.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { onCartChange(emptyList()) },
+                                    modifier = Modifier.height(40.dp).testTag("cart_clear_all_btn")
+                                ) {
+                                    Text(str(StrKey.clearAll), color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = buttonQtyText,
-                            onValueChange = { buttonQtyText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text(str(StrKey.qty)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("cart_button_qty_input")
-                        )
-                        Button(
-                            onClick = {
-                                val p = selectedButtonProduct ?: return@Button
-                                val qty = buttonQtyText.toIntOrNull() ?: 0
-                                if (qty <= 0) return@Button
-                                val existing = cart.find { it.productId == p.id && !it.isSmart }
-                                val updated = if (existing != null) {
-                                    cart.map {
-                                        if (it.productId == p.id && !it.isSmart) {
-                                            it.copy(qty = it.qty + qty)
-                                        } else it
+                    if (filteredCatalog.isEmpty()) {
+                        EmptyStateBanner(message = str(StrKey.noData))
+                    } else {
+                        val autoExpandSmart = filteredCatalog.count { it.isSmartphone } <= 3
+                        filteredCatalog.forEach { p ->
+                            key(p.id) {
+                                val avail = availFor(p)
+                                val cartLine = cartByProductId[p.id]
+
+                                if (p.isSmartphone) {
+                                    val availImeis = availableImeisByProduct[p.id].orEmpty()
+                                    val selectedImeis = cartLine?.imeis.orEmpty()
+                                    val isSelected = selectedImeis.isNotEmpty()
+                                    val expanded = expandedProducts[p.id] ?: (autoExpandSmart || isSelected || catalogSearch.isNotBlank())
+
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                            else MaterialTheme.colorScheme.outlineVariant
+                                        )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { expandedProducts[p.id] = !expanded },
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = p.name + if (!p.model.isNullOrBlank()) " · ${p.model}" else "",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${Formatters.money(p.sellingPrice)} · ${str(StrKey.stock)}: ${availImeis.size.coerceAtLeast(avail)} · ${selectedImeis.size} ${str(StrKey.selectedCountLabel)}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (availImeis.isNotEmpty()) {
+                                                        val allChecked = availImeis.all { it in selectedImeis }
+                                                        FilterChip(
+                                                            selected = allChecked,
+                                                            onClick = {
+                                                                if (allChecked) setImeisForProduct(p, emptyList())
+                                                                else setImeisForProduct(p, availImeis)
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = "${str(StrKey.selectAllImeis)} (${availImeis.size})",
+                                                                    style = MaterialTheme.typography.labelSmall
+                                                                )
+                                                            }
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(start = 4.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            AnimatedVisibility(visible = expanded) {
+                                                if (availImeis.isEmpty()) {
+                                                    Text(
+                                                        text = str(StrKey.noAvailableImeis),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                } else {
+                                                    val q = catalogSearch.trim().lowercase()
+                                                    val shownImeis = if (q.isEmpty() || p.name.lowercase().contains(q) || (p.model?.lowercase()?.contains(q) == true)) {
+                                                        availImeis
+                                                    } else {
+                                                        availImeis.filter { it.lowercase().contains(q) }
+                                                    }
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        shownImeis.forEach { im ->
+                                                            val checked = im in selectedImeis
+                                                            FilterChip(
+                                                                selected = checked,
+                                                                onClick = { toggleImei(p, im) },
+                                                                leadingIcon = if (checked) {
+                                                                    {
+                                                                        Icon(
+                                                                            Icons.Default.Check,
+                                                                            contentDescription = null,
+                                                                            modifier = Modifier.size(15.dp)
+                                                                        )
+                                                                    }
+                                                                } else null,
+                                                                label = {
+                                                                    Text(
+                                                                        text = im,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        fontFamily = FontFamily.Monospace
+                                                                    )
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 } else {
-                                    cart + CartLine(
-                                        productId = p.id,
-                                        name = p.name,
-                                        isSmart = false,
-                                        qty = qty,
-                                        unitPrice = p.sellingPrice,
-                                        imeis = emptyList()
-                                    )
+                                    // BUTTON PHONE ROW (multi-model quantity selection directly in unified list)
+                                    val selectedQty = cartLine?.qty ?: 0
+                                    val isSelected = selectedQty > 0
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isSelected) {
+                                            semantic.successContainer.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isSelected) semantic.success.copy(alpha = 0.55f)
+                                            else MaterialTheme.colorScheme.outlineVariant
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = p.name + if (!p.model.isNullOrBlank()) " (${p.model})" else "",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${Formatters.money(p.sellingPrice)} · ${str(StrKey.stock)}: $avail",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                FilledTonalIconButton(
+                                                    onClick = { setButtonQty(p, selectedQty - 1) },
+                                                    enabled = selectedQty > 0,
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .testTag("catalog_btn_minus_${p.id}")
+                                                ) {
+                                                    Icon(Icons.Default.Remove, contentDescription = "-", modifier = Modifier.size(16.dp))
+                                                }
+                                                OutlinedTextField(
+                                                    value = if (selectedQty == 0) "" else selectedQty.toString(),
+                                                    onValueChange = { txt ->
+                                                        val digits = txt.filter(Char::isDigit)
+                                                        val v = digits.toIntOrNull() ?: 0
+                                                        setButtonQty(p, v)
+                                                    },
+                                                    placeholder = {
+                                                        Text(
+                                                            "0",
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        textAlign = TextAlign.Center
+                                                    ),
+                                                    modifier = Modifier
+                                                        .width(62.dp)
+                                                        .testTag("catalog_btn_qty_${p.id}")
+                                                )
+                                                FilledTonalIconButton(
+                                                    onClick = { setButtonQty(p, selectedQty + 1) },
+                                                    enabled = selectedQty < avail,
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .testTag("catalog_btn_plus_${p.id}")
+                                                ) {
+                                                    Icon(Icons.Default.Add, contentDescription = "+", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                onCartChange(updated)
-                                buttonQtyText = "1"
-                            },
-                            modifier = Modifier
-                                .height(52.dp)
-                                .testTag("cart_button_add_btn")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(str(StrKey.add))
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Cart lines summary
+        // Consolidated Cart lines summary & editable sale pricing
         if (cart.isNotEmpty()) {
             FirozaSectionCard(title = "${str(StrKey.items)} (${cart.sumOf { it.qty }})") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

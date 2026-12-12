@@ -236,6 +236,17 @@ class MainViewModel(
         }
     }
 
+    fun addProductsBatch(
+        drafts: List<com.example.domain.NewProductDraft>,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.addProductsBatch(actorId, drafts)
+        }
+    }
+
     fun updateLowStockThreshold(productId: String, threshold: Int, successMsg: String) {
         val actorId = currentUser.value?.id ?: return
         runAction(successMsg) {

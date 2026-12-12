@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -80,6 +81,7 @@ fun SalesmenScreen(
     onNavigateToUserAccess: () -> Unit,
     onNavigateToSettlement: (String) -> Unit = {},
     onNavigateToStockIssue: (String) -> Unit = {},
+    onNavigateToSales: (String) -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val semantic = LocalSemanticColors.current
@@ -248,6 +250,11 @@ fun SalesmenScreen(
                                         Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(str(StrKey.stockIssue))
+                                    }
+                                    TextButton(onClick = { onNavigateToSales(s.id) }) {
+                                        Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(str(StrKey.newSale))
                                     }
                                 }
                                 TextButton(onClick = onNavigateToUserAccess) {

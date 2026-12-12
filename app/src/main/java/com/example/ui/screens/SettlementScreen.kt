@@ -23,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -92,6 +94,8 @@ fun SettlementScreen(
     onReturnStock: (salesmanId: String, cart: List<CartLine>, damaged: Boolean, onDone: () -> Unit) -> Unit,
     onRecordDeposit: (salesmanId: String, amount: Double, note: String?, onDeposited: (DepositEntity) -> Unit) -> Unit,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
+    onNavigateToSales: (String) -> Unit = {},
+    onNavigateToStockIssue: (String) -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -198,13 +202,14 @@ fun SettlementScreen(
             }
 
             summary?.let { sum ->
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(
                         onClick = { exportCsvLauncher.launch("firoza_settlement.csv") },
-                        modifier = Modifier.weight(1f).testTag("settlement_export_btn")
+                        modifier = Modifier.testTag("settlement_export_btn")
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -217,11 +222,25 @@ fun SettlementScreen(
                                 selectedSalesman?.fullName ?: user.fullName, sum
                             )
                         },
-                        modifier = Modifier.weight(1f).testTag("settlement_print_btn")
+                        modifier = Modifier.testTag("settlement_print_btn")
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(str(StrKey.print))
+                    }
+                    if (user.isAdmin || user.permissions.sales) {
+                        OutlinedButton(onClick = { onNavigateToSales(activeSalesmanId) }) {
+                            Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(str(StrKey.newSale))
+                        }
+                    }
+                    if (user.isAdmin) {
+                        OutlinedButton(onClick = { onNavigateToStockIssue(activeSalesmanId) }) {
+                            Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(str(StrKey.stockIssue))
+                        }
                     }
                 }
 
@@ -231,41 +250,12 @@ fun SettlementScreen(
                 if (user.isAdmin || user.permissions.returns) {
                     val heldMap = remember(sum) { sum.products.associate { it.productId to it.hand } }
                     val onlyHeldIds = remember(heldMap) { heldMap.filterValues { it > 0 }.keys }
+                    val heldImeisByProduct = remember(sum.handImeis) {
+                        sum.handImeis.groupBy({ it.productId }, { it.imei })
+                    }
 
                     FirozaSectionCard(title = str(StrKey.returnGoods)) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (sum.handImeis.isNotEmpty()) {
-                                Text(str(StrKey.inHand), style = MaterialTheme.typography.labelLarge)
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    sum.handImeis.forEach { h ->
-                                        AssistChip(
-                                            onClick = {
-                                                val prod = products.find { it.id == h.productId }
-                                                if (prod != null) {
-                                                    val existing = cart.find { it.productId == prod.id && it.isSmart }
-                                                    if (existing == null || h.imei !in existing.imeis) {
-                                                        cart = if (existing != null) {
-                                                            cart.map {
-                                                                if (it.productId == prod.id && it.isSmart) {
-                                                                    val list = it.imeis + h.imei
-                                                                    it.copy(imeis = list, qty = list.size)
-                                                                } else it
-                                                            }
-                                                        } else {
-                                                            cart + CartLine(prod.id, prod.name, true, 1, prod.sellingPrice, listOf(h.imei))
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            label = { Text(h.imei, style = MaterialTheme.typography.labelSmall) }
-                                        )
-                                    }
-                                }
-                            }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -288,7 +278,8 @@ fun SettlementScreen(
                                 onValidateImei = onValidateImei,
                                 editPrice = false,
                                 onlyProductIds = onlyHeldIds,
-                                heldQtyByProduct = heldMap
+                                heldQtyByProduct = heldMap,
+                                availableImeisByProduct = heldImeisByProduct
                             )
 
                             Button(
@@ -313,7 +304,20 @@ fun SettlementScreen(
 
             // Admin-only Record Cash Deposit
             if (user.isAdmin && selectedSalesman != null) {
-                FirozaSectionCard(title = str(StrKey.deposit)) {
+                FirozaSectionCard(
+                    title = str(StrKey.deposit),
+                    headerAction = summary?.takeIf { it.cashInHand > 0.005 }?.let { sum ->
+                        {
+                            AssistChip(
+                                onClick = {
+                                    depositAmt = if (sum.cashInHand % 1.0 == 0.0) sum.cashInHand.toLong().toString()
+                                    else String.format(java.util.Locale.US, "%.2f", sum.cashInHand)
+                                },
+                                label = { Text("${str(StrKey.cashAvailableChip)} (${Formatters.money(sum.cashInHand)})") }
+                            )
+                        }
+                    }
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = depositAmt,

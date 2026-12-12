@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
@@ -26,12 +28,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -423,20 +427,51 @@ fun RetailersScreen(
                                 if (isExpanded) {
                                     HorizontalDivider()
 
-                                    if (!r.blocked && (user.isAdmin || user.permissions.sales)) {
-                                        OutlinedButton(
-                                            onClick = { onStartSale(r.id) },
-                                            modifier = Modifier.fillMaxWidth().testTag("retailer_new_sale_btn_${r.id}")
-                                        ) {
-                                            Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(str(StrKey.newSale))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (!r.blocked && (user.isAdmin || user.permissions.sales)) {
+                                            OutlinedButton(
+                                                onClick = { onStartSale(r.id) },
+                                                modifier = Modifier.weight(1f).testTag("retailer_new_sale_btn_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.newSale))
+                                            }
+                                        }
+                                        if (!r.phone.isNullOrBlank()) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${r.phone}")))
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.Call, contentDescription = str(StrKey.phone), modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(r.phone)
+                                            }
                                         }
                                     }
 
                                     // Collect payment form (allowed even if retailer is blocked!)
                                     if (user.isAdmin || user.permissions.collectPayment) {
-                                        Text(str(StrKey.collectPayment), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(str(StrKey.collectPayment), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                            if (r.due > 0.005) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        payAmountText = if (r.due % 1.0 == 0.0) r.due.toLong().toString()
+                                                        else String.format(java.util.Locale.US, "%.2f", r.due)
+                                                    },
+                                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(r.due)})") }
+                                                )
+                                            }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                             OutlinedTextField(
                                                 value = payAmountText,

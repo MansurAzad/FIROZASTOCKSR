@@ -1,14 +1,19 @@
 package com.example.widget
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -30,6 +35,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.state.PreferencesGlanceStateDefinition
@@ -37,6 +43,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.example.FirozaApplication
+import com.example.R
 import com.example.i18n.AppLang
 import com.example.i18n.I18nDict
 import com.example.i18n.StrKey
@@ -109,7 +116,7 @@ private fun RetailerDuesContent(
             }
         },
         onHeaderClick = actionStartActivity(
-            WidgetDeepLinks.launchIntent(context, "RETAILERS", dueOnly = true)
+            WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_COLLECT_PAYMENT)
         )
     ) {
         if (!s.signedIn) {
@@ -124,7 +131,7 @@ private fun RetailerDuesContent(
                     .fillMaxSize()
                     .cornerRadius(14.dp)
                     .background(WidgetPalette.card)
-                    .clickable(actionStartActivity(WidgetDeepLinks.launchIntent(context, "RETAILERS", dueOnly = false)))
+                    .clickable(actionStartActivity(WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_QUICK_SALE)))
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -150,7 +157,11 @@ private fun RetailerDuesContent(
                                 .background(WidgetPalette.card)
                                 .clickable(
                                     actionStartActivity(
-                                        WidgetDeepLinks.launchIntent(context, "RETAILERS", retailerId = r.id)
+                                        WidgetOverlayOps.overlayIntent(
+                                            context,
+                                            WidgetOverlayOps.OP_COLLECT_PAYMENT,
+                                            retailerId = r.id
+                                        )
                                     )
                                 )
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -181,6 +192,30 @@ private fun RetailerDuesContent(
                                             color = WidgetPalette.textMuted,
                                             fontSize = 10.sp
                                         )
+                                    )
+                                }
+                            }
+                            if (!r.phone.isNullOrBlank()) {
+                                Spacer(GlanceModifier.width(4.dp))
+                                Box(
+                                    modifier = GlanceModifier
+                                        .size(26.dp)
+                                        .cornerRadius(8.dp)
+                                        .background(WidgetPalette.primaryContainer)
+                                        .clickable(
+                                            actionStartActivity(
+                                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:${r.phone}")).apply {
+                                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                }
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        provider = ImageProvider(R.drawable.ic_widget_call),
+                                        contentDescription = "Call",
+                                        colorFilter = ColorFilter.tint(WidgetPalette.onPrimaryContainer),
+                                        modifier = GlanceModifier.size(14.dp)
                                     )
                                 }
                             }

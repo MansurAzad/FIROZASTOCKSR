@@ -1,0 +1,1322 @@
+package com.example.widget
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.local.ImeiUnitEntity
+import com.example.data.local.StockMovementEntity
+import com.example.data.local.StockReceiptEntity
+import com.example.data.local.UserEntity
+import com.example.data.repository.FirozaRepository
+import com.example.domain.CartLine
+import com.example.domain.CurrentUser
+import com.example.domain.DealerRiskRow
+import com.example.domain.ImeiCheckResult
+import com.example.domain.ProductStockRow
+import com.example.domain.RetailerBalanceRow
+import com.example.domain.SupplierBalanceRow
+import com.example.i18n.AppLang
+import com.example.i18n.LocalAppLang
+import com.example.i18n.StrKey
+import com.example.i18n.str
+import com.example.ui.components.CartBuilder
+import com.example.ui.components.ImeiScannerPanel
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalSemanticColors
+import com.example.util.Formatters
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> OverlayPickerDropdown(
+    label: String,
+    selectedText: String,
+    items: List<T>,
+    itemLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            value = selectedText,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            if (items.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(str(StrKey.noData)) },
+                    onClick = { expanded = false },
+                    enabled = false
+                )
+            } else {
+                items.forEach { item ->
+                    DropdownMenuItem(
+                        text = { Text(itemLabel(item)) },
+                        onClick = {
+                            onSelect(item)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickSaleOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    products: List<ProductStockRow>,
+    imeis: List<ImeiUnitEntity>,
+    movements: List<StockMovementEntity>,
+    retailers: List<RetailerBalanceRow>,
+    users: List<UserEntity>,
+    initialSalesmanId: String?,
+    initialRetailerId: String?,
+    initialImei: String?,
+    autoScan: Boolean,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onSwitchToCollect: (String) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val semantic = LocalSemanticColors.current
+    val lang = LocalAppLang.current
+    val scope = rememberCoroutineScope()
+    val bn = lang == AppLang.BN
+
+    val activeSalesmen = remember(users) { users.filter { it.role == "salesman" && it.active } }
+    var selectedSalesmanId by remember(initialSalesmanId, activeSalesmen, user.id) {
+        mutableStateOf(
+            if (user.isAdmin) initialSalesmanId ?: activeSalesmen.firstOrNull()?.id ?: user.id
+            else user.id
+        )
+    }
+
+    val eligibleRetailers = remember(retailers, selectedSalesmanId, user.isAdmin) {
+        if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
+    }
+    var selectedRetailerId by remember(initialRetailerId, eligibleRetailers) {
+        mutableStateOf(
+            initialRetailerId?.takeIf { id -> eligibleRetailers.any { it.id == id } }
+                ?: eligibleRetailers.firstOrNull()?.id
+                ?: ""
+        )
+    }
+    val selectedRetailer = remember(eligibleRetailers, selectedRetailerId) {
+        eligibleRetailers.find { it.id == selectedRetailerId }
+    }
+
+    var cart by remember { mutableStateOf<List<CartLine>>(emptyList()) }
+    var paidInput by remember { mutableStateOf("") }
+    var autoAddedInitial by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialImei, selectedSalesmanId, products) {
+        if (!autoAddedInitial && !initialImei.isNullOrBlank() && selectedSalesmanId.isNotBlank()) {
+            autoAddedInitial = true
+            val res = repo.checkImei(initialImei, "sale", selectedSalesmanId)
+            if (res.ok && res.productId != null) {
+                cart = listOf(
+                    CartLine(
+                        productId = res.productId,
+                        name = res.productName ?: initialImei,
+                        isSmart = true,
+                        qty = 1,
+                        unitPrice = res.sellingPrice,
+                        imeis = listOf(Formatters.extractImei(initialImei))
+                    )
+                )
+            }
+        }
+    }
+
+    val heldQtyByProduct = remember(movements, selectedSalesmanId) {
+        movements.filter { it.salesmanId == selectedSalesmanId }
+            .groupBy { it.productId }
+            .mapValues { (_, list) -> list.sumOf { if (it.kind == "issue") it.qty else -it.qty } }
+    }
+    val salesmanImeisByProduct = remember(imeis, selectedSalesmanId) {
+        imeis.filter { it.status == "with_salesman" && it.salesmanId == selectedSalesmanId }
+            .groupBy { it.productId }
+            .mapValues { (_, list) -> list.map { it.imei }.sorted() }
+    }
+    val saleTotal = remember(cart) { cart.sumOf { it.qty * it.unitPrice } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (user.isAdmin && activeSalesmen.isNotEmpty()) {
+            val sm = activeSalesmen.find { it.id == selectedSalesmanId }
+            OverlayPickerDropdown(
+                label = str(StrKey.salesman),
+                selectedText = sm?.fullName ?: "",
+                items = activeSalesmen,
+                itemLabel = { it.fullName },
+                onSelect = {
+                    selectedSalesmanId = it.id
+                    cart = emptyList()
+                }
+            )
+        }
+
+        OverlayPickerDropdown(
+            label = str(StrKey.retailer),
+            selectedText = selectedRetailer?.let { "${it.name} (${str(StrKey.due)}: ${Formatters.money(it.due)})" } ?: "",
+            items = eligibleRetailers,
+            itemLabel = { r ->
+                buildString {
+                    append(r.name)
+                    if (r.due > 0.01) append(" · ${Formatters.money(r.due)}")
+                    if (r.blocked) append(" [${if (bn) "ব্লক" else "Blocked"}]")
+                }
+            },
+            onSelect = { selectedRetailerId = it.id }
+        )
+
+        if (selectedRetailer?.blocked == true) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (bn) "ডিলার ব্লকড — আগে টাকা আদায় করুন" else "Dealer blocked — collect payment",
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = { onSwitchToCollect(selectedRetailer.id) }) {
+                        Text(str(StrKey.collectPayment))
+                    }
+                }
+            }
+        }
+
+        CartBuilder(
+            mode = "sale",
+            salesmanId = selectedSalesmanId,
+            products = products,
+            cart = cart,
+            onCartChange = { cart = it },
+            onValidateImei = { imei, m, smId -> repo.checkImei(imei, m, smId) },
+            editPrice = true,
+            heldQtyByProduct = heldQtyByProduct,
+            availableImeisByProduct = salesmanImeisByProduct,
+            autoStartScan = autoScan
+        )
+
+        if (cart.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(str(StrKey.total), fontWeight = FontWeight.SemiBold)
+                        Text(Formatters.money(saleTotal), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(
+                            onClick = { paidInput = saleTotal.toLong().toString() },
+                            label = { Text(str(StrKey.quickPayAllChip)) }
+                        )
+                        AssistChip(
+                            onClick = { paidInput = "0" },
+                            label = { Text(str(StrKey.creditSaleChip)) }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = paidInput,
+                        onValueChange = { paidInput = it; onError(null) },
+                        label = { Text(str(StrKey.paid)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val paidVal = (paidInput.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    Text(
+                        text = "${str(StrKey.due)}: ${Formatters.money((saleTotal - paidVal).coerceAtLeast(0.0))}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (saleTotal - paidVal > 0.01) semantic.warning else semantic.success
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                if (selectedRetailerId.isBlank() || cart.isEmpty()) return@Button
+                val paidVal = if (paidInput.isBlank()) 0.0 else (paidInput.toDoubleOrNull() ?: -1.0)
+                if (paidVal < 0) {
+                    onError(if (bn) "সঠিক জমা টাকা লিখুন" else "Enter valid paid amount")
+                    return@Button
+                }
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.recordSale(
+                            actorId = user.id,
+                            retailerId = selectedRetailerId,
+                            cart = cart,
+                            paid = paidVal,
+                            onBehalfOfSalesmanId = if (user.isAdmin) selectedSalesmanId else null
+                        )
+                        onCompleted(if (bn) "বিক্রি সম্পন্ন হয়েছে!" else "Sale completed!")
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Sale failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && selectedRetailerId.isNotBlank() && cart.isNotEmpty() && selectedRetailer?.blocked != true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(str(StrKey.confirm))
+        }
+    }
+}
+
+@Composable
+fun CollectPaymentOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    retailers: List<RetailerBalanceRow>,
+    initialRetailerId: String?,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+    val eligible = remember(retailers, user) {
+        val scoped = if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
+        scoped.sortedByDescending { it.due }
+    }
+    var selectedId by remember(initialRetailerId, eligible) {
+        mutableStateOf(
+            initialRetailerId?.takeIf { id -> eligible.any { it.id == id } }
+                ?: eligible.firstOrNull { it.due > 0.01 }?.id
+                ?: eligible.firstOrNull()?.id
+                ?: ""
+        )
+    }
+    val selected = remember(eligible, selectedId) { eligible.find { it.id == selectedId } }
+    var amount by remember(selectedId) {
+        mutableStateOf(selected?.due?.takeIf { it > 0.01 }?.toLong()?.toString() ?: "")
+    }
+    var note by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OverlayPickerDropdown(
+            label = str(StrKey.retailer),
+            selectedText = selected?.let { "${it.name} · ${Formatters.money(it.due)}" } ?: "",
+            items = eligible,
+            itemLabel = { "${it.name} (${str(StrKey.due)}: ${Formatters.money(it.due)})" },
+            onSelect = { selectedId = it.id }
+        )
+
+        if (selected != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${str(StrKey.totalDue)}: ${Formatters.money(selected.due)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selected.due > 0.01) MaterialTheme.colorScheme.error else LocalSemanticColors.current.success,
+                    fontWeight = FontWeight.Bold
+                )
+                if (selected.due > 0.01) {
+                    AssistChip(
+                        onClick = { amount = Formatters.moneyInput(selected.due) },
+                        label = { Text(str(StrKey.fullDueChip)) }
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = amount,
+            onValueChange = { amount = it; onError(null) },
+            label = { Text(str(StrKey.amount)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(str(StrKey.note)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val amt = amount.toDoubleOrNull() ?: 0.0
+                if (selectedId.isBlank() || amt <= 0) {
+                    onError(if (bn) "সঠিক টাকা লিখুন" else "Enter valid amount")
+                    return@Button
+                }
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.collectRetailerPayment(user.id, selectedId, amt, note.ifBlank { null })
+                        onCompleted(if (bn) "টাকা আদায় সম্পন্ন হয়েছে!" else "Payment collected!")
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Collection failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && selectedId.isNotBlank() && (selected?.due ?: 0.0) > 0.01,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(str(StrKey.collectPayment))
+        }
+    }
+}
+
+@Composable
+fun DepositOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    users: List<UserEntity>,
+    salesmanCashMap: Map<String, Double>,
+    initialSalesmanId: String?,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+    val salesmen = remember(users) { users.filter { it.role == "salesman" && it.active } }
+    var selectedId by remember(initialSalesmanId, salesmen) {
+        mutableStateOf(
+            initialSalesmanId?.takeIf { id -> salesmen.any { it.id == id } }
+                ?: salesmen.maxByOrNull { salesmanCashMap[it.id] ?: 0.0 }?.id
+                ?: ""
+        )
+    }
+    val cashInHand = salesmanCashMap[selectedId] ?: 0.0
+    var amount by remember(selectedId) {
+        mutableStateOf(cashInHand.takeIf { it > 0.01 }?.let { Formatters.moneyInput(it) } ?: "")
+    }
+    var note by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OverlayPickerDropdown(
+            label = str(StrKey.salesman),
+            selectedText = salesmen.find { it.id == selectedId }?.let { "${it.fullName} · ${Formatters.money(salesmanCashMap[it.id] ?: 0.0)}" } ?: "",
+            items = salesmen,
+            itemLabel = { "${it.fullName} (${str(StrKey.cashInHand)}: ${Formatters.money(salesmanCashMap[it.id] ?: 0.0)})" },
+            onSelect = { selectedId = it.id }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${str(StrKey.cashInHand)}: ${Formatters.money(cashInHand)}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (cashInHand > 0.01) LocalSemanticColors.current.warning else LocalSemanticColors.current.success
+            )
+            if (cashInHand > 0.01) {
+                AssistChip(
+                    onClick = { amount = Formatters.moneyInput(cashInHand) },
+                    label = { Text(str(StrKey.cashAvailableChip)) }
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = amount,
+            onValueChange = { amount = it; onError(null) },
+            label = { Text(str(StrKey.amount)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(str(StrKey.note)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val amt = amount.toDoubleOrNull() ?: 0.0
+                if (selectedId.isBlank() || amt <= 0) {
+                    onError(if (bn) "সঠিক জমা টাকা লিখুন" else "Enter valid deposit amount")
+                    return@Button
+                }
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.recordDeposit(user.id, selectedId, amt, note.ifBlank { null })
+                        onCompleted(if (bn) "ক্যাশ জমা সংরক্ষিত হয়েছে!" else "Deposit recorded!")
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Deposit failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && selectedId.isNotBlank() && user.isAdmin,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(str(StrKey.deposit))
+        }
+    }
+}
+
+@Composable
+fun StockIssueOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    products: List<ProductStockRow>,
+    imeis: List<ImeiUnitEntity>,
+    users: List<UserEntity>,
+    initialSalesmanId: String?,
+    initialImei: String?,
+    autoScan: Boolean,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+    val salesmen = remember(users) { users.filter { it.role == "salesman" && it.active } }
+    var selectedSalesmanId by remember(initialSalesmanId, salesmen) {
+        mutableStateOf(initialSalesmanId ?: salesmen.firstOrNull()?.id ?: "")
+    }
+    var cart by remember { mutableStateOf<List<CartLine>>(emptyList()) }
+    var autoAddedInitial by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialImei, products) {
+        if (!autoAddedInitial && !initialImei.isNullOrBlank()) {
+            autoAddedInitial = true
+            val res = repo.checkImei(initialImei, "issue", "")
+            if (res.ok && res.productId != null) {
+                cart = listOf(
+                    CartLine(
+                        productId = res.productId,
+                        name = res.productName ?: initialImei,
+                        isSmart = true,
+                        qty = 1,
+                        unitPrice = res.sellingPrice,
+                        imeis = listOf(Formatters.extractImei(initialImei))
+                    )
+                )
+            }
+        }
+    }
+
+    val warehouseImeisByProduct = remember(imeis) {
+        imeis.filter { it.status == "in_stock" }
+            .groupBy { it.productId }
+            .mapValues { (_, list) -> list.map { it.imei }.sorted() }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OverlayPickerDropdown(
+            label = str(StrKey.salesman),
+            selectedText = salesmen.find { it.id == selectedSalesmanId }?.fullName ?: "",
+            items = salesmen,
+            itemLabel = { it.fullName },
+            onSelect = { selectedSalesmanId = it.id }
+        )
+
+        CartBuilder(
+            mode = "issue",
+            salesmanId = selectedSalesmanId,
+            products = products,
+            cart = cart,
+            onCartChange = { cart = it },
+            onValidateImei = { imei, m, smId -> repo.checkImei(imei, m, smId) },
+            editPrice = false,
+            availableImeisByProduct = warehouseImeisByProduct,
+            autoStartScan = autoScan
+        )
+
+        Button(
+            onClick = {
+                if (selectedSalesmanId.isBlank() || cart.isEmpty()) return@Button
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.issueStock(user.id, selectedSalesmanId, cart)
+                        onCompleted(if (bn) "মাল ইস্যু সম্পন্ন হয়েছে!" else "Stock issued to salesman!")
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Stock issue failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && user.isAdmin && selectedSalesmanId.isNotBlank() && cart.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(str(StrKey.stockIssue))
+        }
+    }
+}
+
+@Composable
+fun ReturnDamageOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    products: List<ProductStockRow>,
+    imeis: List<ImeiUnitEntity>,
+    movements: List<StockMovementEntity>,
+    users: List<UserEntity>,
+    initialSalesmanId: String?,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+    val salesmen = remember(users) { users.filter { it.role == "salesman" && it.active } }
+    var selectedSalesmanId by remember(initialSalesmanId, salesmen, user) {
+        mutableStateOf(
+            if (user.isAdmin) initialSalesmanId ?: salesmen.firstOrNull()?.id ?: ""
+            else user.id
+        )
+    }
+    var damaged by remember { mutableStateOf(false) }
+    var cart by remember { mutableStateOf<List<CartLine>>(emptyList()) }
+
+    val heldQtyByProduct = remember(movements, selectedSalesmanId) {
+        movements.filter { it.salesmanId == selectedSalesmanId }
+            .groupBy { it.productId }
+            .mapValues { (_, list) -> list.sumOf { if (it.kind == "issue") it.qty else -it.qty } }
+    }
+    val salesmanImeisByProduct = remember(imeis, selectedSalesmanId) {
+        imeis.filter { it.status == "with_salesman" && it.salesmanId == selectedSalesmanId }
+            .groupBy { it.productId }
+            .mapValues { (_, list) -> list.map { it.imei }.sorted() }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (user.isAdmin) {
+            OverlayPickerDropdown(
+                label = str(StrKey.salesman),
+                selectedText = salesmen.find { it.id == selectedSalesmanId }?.fullName ?: "",
+                items = salesmen,
+                itemLabel = { it.fullName },
+                onSelect = {
+                    selectedSalesmanId = it.id
+                    cart = emptyList()
+                }
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(str(StrKey.markDamaged), fontWeight = FontWeight.Medium)
+            Switch(checked = damaged, onCheckedChange = { damaged = it })
+        }
+
+        CartBuilder(
+            mode = "return",
+            salesmanId = selectedSalesmanId,
+            products = products,
+            cart = cart,
+            onCartChange = { cart = it },
+            onValidateImei = { imei, m, smId -> repo.checkImei(imei, m, smId) },
+            editPrice = false,
+            heldQtyByProduct = heldQtyByProduct,
+            availableImeisByProduct = salesmanImeisByProduct
+        )
+
+        Button(
+            onClick = {
+                if (selectedSalesmanId.isBlank() || cart.isEmpty()) return@Button
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.returnStock(user.id, selectedSalesmanId, cart, damaged)
+                        onCompleted(
+                            if (damaged) (if (bn) "ড্যামেজ রেকর্ড হয়েছে!" else "Damaged stock recorded!")
+                            else (if (bn) "মাল ফেরত নেওয়া হয়েছে!" else "Stock returned to warehouse!")
+                        )
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Return failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && selectedSalesmanId.isNotBlank() && cart.isNotEmpty(),
+            colors = if (damaged) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            else ButtonDefaults.buttonColors(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (damaged) str(StrKey.markDamaged) else str(StrKey.returnGoods))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReceiveStockOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    products: List<ProductStockRow>,
+    receipts: List<StockReceiptEntity>,
+    initialProductId: String?,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+    var selectedProductId by remember(initialProductId, products) {
+        mutableStateOf(initialProductId ?: products.firstOrNull()?.id ?: "")
+    }
+    val product = remember(products, selectedProductId) { products.find { it.id == selectedProductId } }
+    val recentSuppliers = remember(receipts) {
+        receipts.map { it.supplier.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(5)
+    }
+
+    var supplier by remember { mutableStateOf("") }
+    var purchaseRef by remember { mutableStateOf("PO-${Formatters.todayIsoDhaka().replace("-", "")}") }
+    var unitCost by remember(selectedProductId) {
+        mutableStateOf(product?.costPrice?.let { Formatters.moneyInput(it) } ?: "")
+    }
+    var buttonQty by remember { mutableStateOf("1") }
+    var scannedImeis by remember { mutableStateOf<List<String>>(emptyList()) }
+    var note by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OverlayPickerDropdown(
+            label = str(StrKey.products),
+            selectedText = product?.let { "${it.name}${it.model?.let { m -> " ($m)" } ?: ""}" } ?: "",
+            items = products,
+            itemLabel = { "${it.name}${it.model?.let { m -> " ($m)" } ?: ""} · ${it.stockQty}" },
+            onSelect = {
+                selectedProductId = it.id
+                scannedImeis = emptyList()
+            }
+        )
+
+        if (recentSuppliers.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                recentSuppliers.forEach { sup ->
+                    AssistChip(onClick = { supplier = sup }, label = { Text(sup) })
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = supplier,
+                onValueChange = { supplier = it; onError(null) },
+                label = { Text(str(StrKey.supplier)) },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = unitCost,
+                onValueChange = { unitCost = it; onError(null) },
+                label = { Text(str(StrKey.unitCost)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        OutlinedTextField(
+            value = purchaseRef,
+            onValueChange = { purchaseRef = it; onError(null) },
+            label = { Text(str(StrKey.purchaseReference)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (product?.isSmartphone == true) {
+            ImeiScannerPanel(
+                mode = "receive",
+                salesmanId = "",
+                alreadyInCart = scannedImeis.toSet(),
+                onValidateImei = { imei, m, sm -> repo.checkImei(imei, m, sm) },
+                onAccepted = { imei, _, _, _ ->
+                    if (imei !in scannedImeis) scannedImeis = scannedImeis + imei
+                }
+            )
+            if (scannedImeis.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    scannedImeis.forEach { im ->
+                        InputChip(
+                            selected = true,
+                            onClick = { scannedImeis = scannedImeis - im },
+                            label = { Text(im, fontFamily = FontFamily.Monospace) }
+                        )
+                    }
+                }
+            }
+        } else {
+            OutlinedTextField(
+                value = buttonQty,
+                onValueChange = { buttonQty = it; onError(null) },
+                label = { Text(str(StrKey.quantity)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        val effectiveQty = if (product?.isSmartphone == true) scannedImeis.size else (buttonQty.toIntOrNull() ?: 0)
+        val costVal = unitCost.toDoubleOrNull() ?: -1.0
+        if (effectiveQty > 0 && costVal >= 0) {
+            Text(
+                text = "${str(StrKey.total)}: ${Formatters.money(effectiveQty * costVal)} ($effectiveQty pcs)",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(str(StrKey.note)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val p = product ?: return@Button
+                val qty = if (p.isSmartphone) scannedImeis.size else (buttonQty.toIntOrNull() ?: 0)
+                val cost = unitCost.toDoubleOrNull() ?: -1.0
+                if (supplier.isBlank() || purchaseRef.isBlank() || qty <= 0 || cost < 0) {
+                    onError(if (bn) "সাপ্লায়ার, রেফারেন্স, পরিমাণ এবং ক্রয়মূল্য দিন" else "Enter supplier, reference, quantity and unit cost")
+                    return@Button
+                }
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.receiveStock(
+                            actorId = user.id,
+                            productId = p.id,
+                            imeis = if (p.isSmartphone) scannedImeis else emptyList(),
+                            quantity = qty,
+                            supplier = supplier,
+                            purchaseReference = purchaseRef,
+                            batchReference = null,
+                            unitCost = cost,
+                            receivedOn = Formatters.todayIsoDhaka(),
+                            note = note.ifBlank { null }
+                        )
+                        onCompleted(if (bn) "নতুন স্টক যুক্ত হয়েছে!" else "Stock received!")
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Receive failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && user.isAdmin && product != null && effectiveQty > 0,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(str(StrKey.receiveStock))
+        }
+    }
+}
+
+@Composable
+fun PaySupplierOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    suppliers: List<SupplierBalanceRow>,
+    initialSupplier: String?,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+    val sorted = remember(suppliers) { suppliers.sortedByDescending { it.due } }
+    var selectedName by remember(initialSupplier, sorted) {
+        mutableStateOf(
+            initialSupplier?.takeIf { s -> sorted.any { it.supplier.equals(s, true) } }
+                ?: sorted.firstOrNull { it.due > 0.01 }?.supplier
+                ?: sorted.firstOrNull()?.supplier
+                ?: ""
+        )
+    }
+    val selected = remember(sorted, selectedName) { sorted.find { it.supplier.equals(selectedName, true) } }
+    var amount by remember(selectedName) {
+        mutableStateOf(selected?.due?.takeIf { it > 0.01 }?.let { Formatters.moneyInput(it) } ?: "")
+    }
+    var note by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OverlayPickerDropdown(
+            label = str(StrKey.supplier),
+            selectedText = selected?.let { "${it.supplier} · ${Formatters.money(it.due)}" } ?: "",
+            items = sorted,
+            itemLabel = { "${it.supplier} (${str(StrKey.due)}: ${Formatters.money(it.due)})" },
+            onSelect = { selectedName = it.supplier }
+        )
+
+        if (selected != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${str(StrKey.due)}: ${Formatters.money(selected.due)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selected.due > 0.01) MaterialTheme.colorScheme.error else LocalSemanticColors.current.success,
+                    fontWeight = FontWeight.Bold
+                )
+                if (selected.due > 0.01) {
+                    AssistChip(
+                        onClick = { amount = Formatters.moneyInput(selected.due) },
+                        label = { Text(str(StrKey.fullDueChip)) }
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = amount,
+            onValueChange = { amount = it; onError(null) },
+            label = { Text(str(StrKey.amount)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(str(StrKey.note)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val amt = amount.toDoubleOrNull() ?: 0.0
+                if (selectedName.isBlank() || amt <= 0) {
+                    onError(if (bn) "সঠিক পরিশোধ পরিমাণ লিখুন" else "Enter valid amount")
+                    return@Button
+                }
+                scope.launch {
+                    onSetBusy(true)
+                    onError(null)
+                    try {
+                        repo.recordSupplierPayment(user.id, selectedName, amt, note.ifBlank { null })
+                        onCompleted(if (bn) "সাপ্লায়ার পরিশোধ সম্পন্ন!" else "Supplier payment recorded!")
+                    } catch (e: Exception) {
+                        onError(e.message ?: "Payment failed")
+                    } finally {
+                        onSetBusy(false)
+                    }
+                }
+            },
+            enabled = !busy && user.isAdmin && selectedName.isNotBlank() && (selected?.due ?: 0.0) > 0.01,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(str(StrKey.paySupplier))
+        }
+    }
+}
+
+@Composable
+fun ImeiLookupOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    initialImei: String?,
+    autoScan: Boolean,
+    onTriggerSell: (imei: String, salesmanId: String?) -> Unit,
+    onTriggerIssue: (imei: String) -> Unit
+) {
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val semantic = LocalSemanticColors.current
+    val scope = rememberCoroutineScope()
+
+    var query by remember { mutableStateOf(initialImei.orEmpty()) }
+    var detail by remember { mutableStateOf<WidgetImeiLookupDetail?>(null) }
+    var searched by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialImei) {
+        if (!initialImei.isNullOrBlank()) {
+            detail = repo.lookupImeiDetails(initialImei)
+            searched = true
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ImeiScannerPanel(
+            mode = "lookup",
+            salesmanId = "",
+            alreadyInCart = emptySet(),
+            autoStartScan = autoScan,
+            onValidateImei = { imei, _, _ ->
+                val d = repo.lookupImeiDetails(imei)
+                if (d == null) {
+                    ImeiCheckResult(ok = false, message = if (bn) "এই IMEI ডাটাবেজে নেই" else "IMEI not found in inventory")
+                } else {
+                    ImeiCheckResult(ok = true, message = d.productName, productId = d.productId, productName = d.productName, sellingPrice = d.sellingPrice)
+                }
+            },
+            onAccepted = { imei, _, _, _ ->
+                query = imei
+                scope.launch {
+                    detail = repo.lookupImeiDetails(imei)
+                    searched = true
+                }
+            }
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it; searched = false },
+                label = { Text(str(StrKey.imei)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = {
+                    scope.launch {
+                        detail = repo.lookupImeiDetails(query)
+                        searched = true
+                    }
+                },
+                enabled = query.isNotBlank()
+            ) {
+                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (bn) "খুঁজুন" else "Find")
+            }
+        }
+
+        if (searched && detail == null) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (bn) "কোনো ফলাফল পাওয়া যায়নি।" else "No matching IMEI found.",
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        detail?.let { d ->
+            val (statusLabel, sBg, sFg) = when (d.status) {
+                "in_stock" -> Triple(str(StrKey.inStockStatus), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                "with_salesman" -> Triple(str(StrKey.withSalesmanStatus), semantic.warningContainer, semantic.warning)
+                "sold" -> Triple(str(StrKey.soldStatus), semantic.successContainer, semantic.success)
+                else -> Triple(str(StrKey.damagedStatus), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = d.productName + (d.productModel?.let { " ($it)" } ?: ""),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(d.imei, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                        StatusPill(statusLabel, sBg, sFg)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${str(StrKey.sellingPrice)}: ${Formatters.money(d.sellingPrice)}", style = MaterialTheme.typography.bodySmall)
+                        d.unitCost?.let {
+                            Text("${str(StrKey.unitCost)}: ${Formatters.money(it)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    d.salesmanName?.let {
+                        Text("${str(StrKey.salesman)}: $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    d.retailerName?.let {
+                        Text("${str(StrKey.retailer)}: $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!d.supplier.isNullOrBlank()) {
+                        Text("${str(StrKey.supplier)}: ${d.supplier} (${d.receivedOn ?: ""})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (d.status == "in_stock" && user.isAdmin) {
+                            Button(
+                                onClick = { onTriggerIssue(d.imei) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(str(StrKey.stockIssue))
+                            }
+                        }
+                        if (d.status == "with_salesman" && (user.isAdmin || user.permissions.sales)) {
+                            Button(
+                                onClick = { onTriggerSell(d.imei, d.salesmanId) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(str(StrKey.newSale))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DealerBlockOverlayForm(
+    user: CurrentUser,
+    repo: FirozaRepository,
+    riskRows: List<DealerRiskRow>,
+    initialRetailerId: String?,
+    busy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+    onSwitchToCollect: (String) -> Unit,
+    onCompleted: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lang = LocalAppLang.current
+    val bn = lang == AppLang.BN
+    val scope = rememberCoroutineScope()
+
+    var selectedId by remember(initialRetailerId, riskRows) {
+        mutableStateOf(
+            initialRetailerId?.takeIf { id -> riskRows.any { it.facts.id == id } }
+                ?: riskRows.firstOrNull()?.facts?.id
+                ?: ""
+        )
+    }
+    val row = remember(riskRows, selectedId) { riskRows.find { it.facts.id == selectedId } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OverlayPickerDropdown(
+            label = str(StrKey.retailer),
+            selectedText = row?.let { "${it.facts.name} · ${Formatters.money(it.facts.totalDue)}" } ?: "",
+            items = riskRows,
+            itemLabel = { r ->
+                val scoreTxt = r.score?.let { " [$it/100]" } ?: ""
+                "${r.facts.name}$scoreTxt · ${Formatters.money(r.facts.totalDue)}"
+            },
+            onSelect = { selectedId = it.facts.id }
+        )
+
+        row?.let { r ->
+            val isBlocked = r.facts.blocked
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isBlocked) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                )
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(r.facts.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        r.score?.let { sc ->
+                            val bg = when {
+                                sc >= 70 -> MaterialTheme.colorScheme.errorContainer
+                                sc >= 40 -> LocalSemanticColors.current.warningContainer
+                                else -> LocalSemanticColors.current.successContainer
+                            }
+                            val fg = when {
+                                sc >= 70 -> MaterialTheme.colorScheme.error
+                                sc >= 40 -> LocalSemanticColors.current.warning
+                                else -> LocalSemanticColors.current.success
+                            }
+                            StatusPill("${str(StrKey.riskScore)}: $sc/100", bg, fg)
+                        }
+                    }
+                    Text("${str(StrKey.totalDue)}: ${Formatters.money(r.facts.totalDue)} · ${str(StrKey.overdueBalance)}: ${Formatters.money(r.facts.overdueAmount)} (${r.facts.ageDays}d)")
+                    val reason = if (bn) r.reasonBn else r.reasonEn
+                    if (!reason.isNullOrBlank()) {
+                        Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(
+                        text = if (isBlocked) str(StrKey.unblockConfirm) else str(StrKey.blockConfirm),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isBlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (!r.facts.phone.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${r.facts.phone}"))
+                            context.startActivity(dial)
+                        }
+                    ) {
+                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (bn) "কল" else "Call")
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onSwitchToCollect(r.facts.id) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(str(StrKey.collectPayment))
+                }
+            }
+
+            if (user.isAdmin) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            onSetBusy(true)
+                            onError(null)
+                            try {
+                                repo.setDealerBlock(user.id, r.facts.id, !isBlocked, confirmed = true)
+                                onCompleted(
+                                    if (!isBlocked) (if (bn) "ডিলার ব্লক করা হয়েছে" else "Dealer blocked")
+                                    else (if (bn) "ডিলার আনব্লক করা হয়েছে" else "Dealer unblocked")
+                                )
+                            } catch (e: Exception) {
+                                onError(e.message ?: "Action failed")
+                            } finally {
+                                onSetBusy(false)
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    colors = if (!isBlocked) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    else ButtonDefaults.buttonColors(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(if (isBlocked) Icons.Default.CheckCircle else Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isBlocked) str(StrKey.unblockDealer) else str(StrKey.blockDealer))
+                }
+            }
+        }
+    }
+}

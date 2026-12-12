@@ -27,8 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -82,6 +84,7 @@ fun SupplierDuesScreen(
     observeLedger: (supplier: String, fromDate: String, toDate: String) -> Flow<List<SupplierLedgerEntry>>,
     onPaySupplier: (supplier: String, amount: Double, note: String?, onPaid: (SupplierPaymentEntity) -> Unit) -> Unit,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
+    onNavigateToProducts: () -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -196,11 +199,22 @@ fun SupplierDuesScreen(
                     )
                 }
 
-                FilterChip(
-                    selected = dueOnly,
-                    onClick = { dueOnly = !dueOnly },
-                    label = { Text(str(StrKey.dueOnly)) }
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = dueOnly,
+                        onClick = { dueOnly = !dueOnly },
+                        label = { Text(str(StrKey.dueOnly)) }
+                    )
+                    OutlinedButton(onClick = onNavigateToProducts) {
+                        Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(str(StrKey.receiveStock))
+                    }
+                }
             }
         }
 
@@ -270,7 +284,20 @@ fun SupplierDuesScreen(
                                     HorizontalDivider()
 
                                     if (sup.due > 0.005) {
-                                        Text(str(StrKey.paySupplier), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(str(StrKey.paySupplier), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                            AssistChip(
+                                                onClick = {
+                                                    payAmt = if (sup.due % 1.0 == 0.0) sup.due.toLong().toString()
+                                                    else String.format(java.util.Locale.US, "%.2f", sup.due)
+                                                },
+                                                label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(sup.due)})") }
+                                            )
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                             OutlinedTextField(
                                                 value = payAmt,

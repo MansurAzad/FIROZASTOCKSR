@@ -141,8 +141,8 @@ fun FirozaWidgetShell(
 
 @Composable
 fun SignedOutWidgetState(context: Context, lang: AppLang) {
-    val msg = if (lang == AppLang.BN) "লাইভ হিসাব দেখতে অ্যাপে সাইন ইন করুন" else "Sign in to view live distribution data"
-    val btnText = if (lang == AppLang.BN) "অ্যাপ খুলুন" else "Open App"
+    val msg = if (lang == AppLang.BN) "লাইভ হিসাব ও কাজ করতে সাইন ইন করুন" else "Sign in to operate live distribution tools"
+    val btnText = if (lang == AppLang.BN) "সাইন ইন" else "Sign In"
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -165,7 +165,7 @@ fun SignedOutWidgetState(context: Context, lang: AppLang) {
             modifier = GlanceModifier
                 .cornerRadius(12.dp)
                 .background(WidgetPalette.primary)
-                .clickable(actionStartActivity(WidgetDeepLinks.launchIntent(context, "DASHBOARD")))
+                .clickable(actionStartActivity(WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_QUICK_SALE)))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {

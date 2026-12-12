@@ -109,7 +109,10 @@ private fun WarehouseStockContent(
             }
         },
         onHeaderClick = actionStartActivity(
-            WidgetDeepLinks.launchIntent(context, "PRODUCTS", lowStockOnly = lowOnly)
+            WidgetOverlayOps.overlayIntent(
+                context,
+                if (s.isAdmin) WidgetOverlayOps.OP_RECEIVE_STOCK else WidgetOverlayOps.OP_QUICK_SALE
+            )
         )
     ) {
         if (!s.signedIn) {
@@ -131,7 +134,14 @@ private fun WarehouseStockContent(
                     .fillMaxSize()
                     .cornerRadius(14.dp)
                     .background(WidgetPalette.card)
-                    .clickable(actionStartActivity(WidgetDeepLinks.launchIntent(context, "PRODUCTS", lowStockOnly = false)))
+                    .clickable(
+                        actionStartActivity(
+                            WidgetOverlayOps.overlayIntent(
+                                context,
+                                if (s.isAdmin) WidgetOverlayOps.OP_RECEIVE_STOCK else WidgetOverlayOps.OP_QUICK_SALE
+                            )
+                        )
+                    )
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -158,7 +168,11 @@ private fun WarehouseStockContent(
                                 .background(WidgetPalette.card)
                                 .clickable(
                                     actionStartActivity(
-                                        WidgetDeepLinks.launchIntent(context, "PRODUCTS", lowStockOnly = item.isLow)
+                                        WidgetOverlayOps.overlayIntent(
+                                            context,
+                                            if (s.isAdmin) WidgetOverlayOps.OP_RECEIVE_STOCK else WidgetOverlayOps.OP_QUICK_SALE,
+                                            productId = item.id
+                                        )
                                     )
                                 )
                                 .padding(horizontal = 10.dp, vertical = 8.dp),

@@ -91,5 +91,79 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_salesman_info" />
         </receiver>
+        <!-- Translucent floating overlay activity for operating widgets directly over the home screen -->
+        <activity
+            android:name=".widget.WidgetQuickActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.FirozaWidgetOverlay"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Widget 6: Quick Collect & One-Tap Sale -->
+        <receiver
+            android:name=".widget.QuickCollectWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_collect_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_collect_info" />
+        </receiver>
+
+        <!-- Widget 7: Supplier Dues & Receiving -->
+        <receiver
+            android:name=".widget.SupplierDuesWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_supplier_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_supplier_info" />
+        </receiver>
+
+        <!-- Widget 8: IMEI Tracker & Barcode Lookup -->
+        <receiver
+            android:name=".widget.ImeiLookupWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_imei_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_imei_info" />
+        </receiver>
+
+        <!-- Widget 9: Profit & Today's Pulse -->
+        <receiver
+            android:name=".widget.ProfitPulseWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_profit_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_profit_info" />
+        </receiver>
+
+        <!-- Widget 10: Dealer Risk & Block Control -->
+        <receiver
+            android:name=".widget.DealerRiskWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_risk_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_risk_info" />
+        </receiver>
     </application>
 </manifest>

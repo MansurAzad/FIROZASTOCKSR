@@ -73,9 +73,14 @@ import com.example.R
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
 import com.example.widget.DailySummaryWidgetReceiver
+import com.example.widget.DealerRiskWidgetReceiver
+import com.example.widget.ImeiLookupWidgetReceiver
+import com.example.widget.ProfitPulseWidgetReceiver
+import com.example.widget.QuickCollectWidgetReceiver
 import com.example.widget.QuickOpsWidgetReceiver
 import com.example.widget.RetailerDuesWidgetReceiver
 import com.example.widget.SalesmanCashWidgetReceiver
+import com.example.widget.SupplierDuesWidgetReceiver
 import com.example.widget.WarehouseStockWidgetReceiver
 import com.example.widget.WidgetUpdater
 
@@ -239,6 +244,31 @@ fun SettingsScreen(
                             context.getString(R.string.widget_salesman_label),
                             context.getString(R.string.widget_salesman_desc),
                             SalesmanCashWidgetReceiver::class.java
+                        ),
+                        Triple(
+                            context.getString(R.string.widget_collect_label),
+                            context.getString(R.string.widget_collect_desc),
+                            QuickCollectWidgetReceiver::class.java
+                        ),
+                        Triple(
+                            context.getString(R.string.widget_supplier_label),
+                            context.getString(R.string.widget_supplier_desc),
+                            SupplierDuesWidgetReceiver::class.java
+                        ),
+                        Triple(
+                            context.getString(R.string.widget_imei_label),
+                            context.getString(R.string.widget_imei_desc),
+                            ImeiLookupWidgetReceiver::class.java
+                        ),
+                        Triple(
+                            context.getString(R.string.widget_profit_label),
+                            context.getString(R.string.widget_profit_desc),
+                            ProfitPulseWidgetReceiver::class.java
+                        ),
+                        Triple(
+                            context.getString(R.string.widget_risk_label),
+                            context.getString(R.string.widget_risk_desc),
+                            DealerRiskWidgetReceiver::class.java
                         )
                     )
                     widgetEntries.forEachIndexed { idx, (label, desc, receiverClass) ->

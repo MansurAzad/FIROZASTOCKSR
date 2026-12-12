@@ -73,7 +73,9 @@ private fun QuickOpsContent(context: Context, s: WidgetSnapshot) {
     FirozaWidgetShell(
         title = title,
         subtitle = sub,
-        onHeaderClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "DASHBOARD"))
+        onHeaderClick = actionStartActivity(
+            WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_IMEI_LOOKUP, autoScan = true)
+        )
     ) {
         if (!s.signedIn) {
             SignedOutWidgetState(context, s.lang)
@@ -81,14 +83,21 @@ private fun QuickOpsContent(context: Context, s: WidgetSnapshot) {
         }
 
         Column(modifier = GlanceModifier.fillMaxSize()) {
-            // Primary hero action: launch IMEI Barcode Camera directly inside Sales
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .height(42.dp)
                     .cornerRadius(14.dp)
                     .background(WidgetPalette.primary)
-                    .clickable(actionStartActivity(WidgetDeepLinks.launchIntent(context, "SALES", autoScan = true)))
+                    .clickable(
+                        actionStartActivity(
+                            WidgetOverlayOps.overlayIntent(
+                                context,
+                                WidgetOverlayOps.OP_QUICK_SALE,
+                                autoScan = true
+                            )
+                        )
+                    )
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -120,15 +129,21 @@ private fun QuickOpsContent(context: Context, s: WidgetSnapshot) {
                         label = I18nDict.get(StrKey.stockIssue, s.lang),
                         modifier = GlanceModifier.defaultWeight(),
                         onClick = actionStartActivity(
-                            WidgetDeepLinks.launchIntent(context, "STOCK_ISSUE", autoScan = true)
+                            WidgetOverlayOps.overlayIntent(
+                                context,
+                                WidgetOverlayOps.OP_STOCK_ISSUE,
+                                autoScan = true
+                            )
                         )
                     )
                 } else {
                     QuickOpButton(
-                        iconRes = R.drawable.ic_widget_sales,
-                        label = I18nDict.get(StrKey.sales, s.lang),
+                        iconRes = R.drawable.ic_widget_shipping,
+                        label = I18nDict.get(StrKey.returnGoods, s.lang),
                         modifier = GlanceModifier.defaultWeight(),
-                        onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "SALES"))
+                        onClick = actionStartActivity(
+                            WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_RETURN_DAMAGE)
+                        )
                     )
                 }
                 Spacer(GlanceModifier.width(6.dp))
@@ -137,22 +152,33 @@ private fun QuickOpsContent(context: Context, s: WidgetSnapshot) {
                     label = I18nDict.get(StrKey.collectPayment, s.lang),
                     modifier = GlanceModifier.defaultWeight(),
                     onClick = actionStartActivity(
-                        WidgetDeepLinks.launchIntent(context, "RETAILERS", dueOnly = true)
+                        WidgetOverlayOps.overlayIntent(context, WidgetOverlayOps.OP_COLLECT_PAYMENT)
                     )
                 )
                 Spacer(GlanceModifier.width(6.dp))
                 QuickOpButton(
-                    iconRes = R.drawable.ic_widget_inventory,
-                    label = I18nDict.get(StrKey.products, s.lang),
+                    iconRes = R.drawable.ic_widget_scanner,
+                    label = "IMEI",
                     modifier = GlanceModifier.defaultWeight(),
-                    onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "PRODUCTS"))
+                    onClick = actionStartActivity(
+                        WidgetOverlayOps.overlayIntent(
+                            context,
+                            WidgetOverlayOps.OP_IMEI_LOOKUP,
+                            autoScan = true
+                        )
+                    )
                 )
                 Spacer(GlanceModifier.width(6.dp))
                 QuickOpButton(
                     iconRes = R.drawable.ic_widget_wallet,
-                    label = I18nDict.get(StrKey.settlement, s.lang),
+                    label = if (s.isAdmin) I18nDict.get(StrKey.deposit, s.lang) else I18nDict.get(StrKey.sales, s.lang),
                     modifier = GlanceModifier.defaultWeight(),
-                    onClick = actionStartActivity(WidgetDeepLinks.launchIntent(context, "SETTLEMENT"))
+                    onClick = actionStartActivity(
+                        WidgetOverlayOps.overlayIntent(
+                            context,
+                            if (s.isAdmin) WidgetOverlayOps.OP_DEPOSIT else WidgetOverlayOps.OP_QUICK_SALE
+                        )
+                    )
                 )
             }
         }

@@ -170,6 +170,16 @@ fun DashboardScreen(
                                 icon = Icons.Default.ReceiptLong,
                                 onClick = onNavigateToSupplierDues
                             )
+                            QuickActionPill(
+                                label = str(StrKey.settlement),
+                                icon = Icons.Default.AccountBalanceWallet,
+                                onClick = { onNavigateToSettlement(null) }
+                            )
+                            QuickActionPill(
+                                label = str(StrKey.salesmen),
+                                icon = Icons.Default.Group,
+                                onClick = onNavigateToSalesmen
+                            )
                         } else {
                             if (user.permissions.sales) {
                                 QuickActionPill(
@@ -250,7 +260,8 @@ fun DashboardScreen(
                             label = str(StrKey.knownGrossProfit),
                             value = Formatters.money(insights.knownGrossProfit),
                             subtext = if (insights.unknownCostSoldQty > 0) "${str(StrKey.unknownCostSold)}: ${insights.unknownCostSoldQty}" else null,
-                            highlightColor = semantic.success
+                            highlightColor = semantic.success,
+                            onClick = { onNavigateToProducts(false) }
                         )
                     )
                     if (user.isAdmin) {
@@ -454,7 +465,7 @@ fun DashboardScreen(
                             busy = busy,
                             onAssessRisk = onAssessRisk,
                             onSetBlock = onSetDealerBlock,
-                            onOpenRetailers = { onNavigateToRetailers(null, false) }
+                            onOpenRetailers = { retId -> onNavigateToRetailers(retId, false) }
                         )
                     }
                 }

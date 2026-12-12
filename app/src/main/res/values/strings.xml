@@ -16,4 +16,19 @@
 
     <string name="widget_salesman_label">Firoza · সেলসম্যান ক্যাশ</string>
     <string name="widget_salesman_desc">সেলসম্যানের হাতে নগদ, হাতে থাকা মাল ও জমা-ফেরত হিসাব।</string>
+
+    <string name="widget_collect_label">Firoza · দ্রুত কালেকশন</string>
+    <string name="widget_collect_desc">অ্যাপ না খুলেই টপ বকেয়া রিটেইলারদের থেকে দ্রুত টাকা আদায় ও বিক্রি করুন।</string>
+
+    <string name="widget_supplier_label">Firoza · সাপ্লায়ার বাকি</string>
+    <string name="widget_supplier_desc">সাপ্লায়ার কেনা, পরিশোধ ও বাকি দেখুন এবং স্ক্রিন থেকেই পেমেন্ট বা স্টক এন্ট্রি করুন।</string>
+
+    <string name="widget_imei_label">Firoza · IMEI ট্র্যাকার</string>
+    <string name="widget_imei_desc">IMEI স্ক্যান ও যাচাই করুন, ইন-স্টক/হাতে/বিক্রি সংখ্যা দেখুন ও দ্রুত ইস্যু/বিক্রি করুন।</string>
+
+    <string name="widget_profit_label">Firoza · লাভ ও ফেরত</string>
+    <string name="widget_profit_desc">আজ ও মোট লাভ, আদায় এবং ফেরত/ড্যামেজ স্ট্যাটাস ও দ্রুত ফেরত এন্ট্রি।</string>
+
+    <string name="widget_risk_label">Firoza · ডিলার রিস্ক ও ব্লক</string>
+    <string name="widget_risk_desc">রিস্ক স্ক্যান চালান, ক্রেডিট রিস্ক দেখুন, কল করুন ও ব্লক/আনব্লক করুন।</string>
 </resources>
