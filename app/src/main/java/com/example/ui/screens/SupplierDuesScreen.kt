@@ -24,12 +24,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -43,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,9 +61,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.SupplierPaymentEntity
 import com.example.domain.BusinessInfo
 import com.example.domain.CurrentUser
+import com.example.domain.ImeiCheckResult
+import com.example.domain.ProductStockRow
 import com.example.domain.RecordUpdateValues
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
@@ -71,8 +79,10 @@ import com.example.ui.components.FirozaButtonShape
 import com.example.ui.components.FirozaCardShape
 import com.example.ui.components.FirozaEntityDropdown
 import com.example.ui.components.FirozaFieldShape
+import com.example.ui.components.FirozaFormDialog
 import com.example.ui.components.FirozaResponsivePair
 import com.example.ui.components.FirozaSectionCard
+import com.example.ui.components.ImeiScannerPanel
 import com.example.ui.components.RecordActionDialog
 import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
@@ -87,10 +97,21 @@ import kotlinx.coroutines.flow.Flow
 fun SupplierDuesScreen(
     user: CurrentUser,
     businessInfo: BusinessInfo,
+    products: List<ProductStockRow> = emptyList(),
+    imeis: List<ImeiUnitEntity> = emptyList(),
     busy: Boolean,
     observeBalances: (fromDate: String, toDate: String) -> Flow<List<SupplierBalanceRow>>,
     observeLedger: (supplier: String, fromDate: String, toDate: String) -> Flow<List<SupplierLedgerEntry>>,
     onPaySupplier: (supplier: String, amount: Double, note: String?, onPaid: (SupplierPaymentEntity) -> Unit) -> Unit,
+    onRecordPurchaseReturn: (
+        supplier: String,
+        productId: String,
+        receiptId: String?,
+        imei: String?,
+        qty: Int,
+        creditAmount: Double,
+        note: String?
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
     onNavigateToProducts: () -> Unit = {},
     onNavigateToPurchase: (String) -> Unit = { onNavigateToProducts() },
@@ -106,6 +127,7 @@ fun SupplierDuesScreen(
     var toDate by remember { mutableStateOf("") }
     var expandedSupplier by remember { mutableStateOf<String?>(null) }
 
+    var purchaseReturnSupplier by remember { mutableStateOf<String?>(null) }
     var editPayment by remember { mutableStateOf<SupplierLedgerEntry?>(null) }
     var deletePayment by remember { mutableStateOf<SupplierLedgerEntry?>(null) }
 
@@ -385,7 +407,12 @@ fun SupplierDuesScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(sup.supplier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         Text(
-                                            "${str(StrKey.purchases)}: ${Formatters.money(sup.purchaseTotal)} | ${str(StrKey.paid)}: ${Formatters.money(sup.paidTotal)}",
+                                            buildString {
+                                                append("${str(StrKey.purchases)}: ${Formatters.money(sup.purchaseTotal)} | ${str(StrKey.paid)}: ${Formatters.money(sup.paidTotal)}")
+                                                if (sup.returnedTotal > 0.005) {
+                                                    append(" | ${str(StrKey.returned)}: ${Formatters.money(sup.returnedTotal)}")
+                                                }
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -414,15 +441,36 @@ fun SupplierDuesScreen(
                                 if (isExpanded) {
                                     HorizontalDivider()
 
-                                    OutlinedButton(
-                                        onClick = { onNavigateToPurchase(sup.supplier) },
-                                        shape = FirozaButtonShape,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                                    ) {
-                                        Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("${str(StrKey.quickPurchase)} (${sup.supplier})")
-                                    }
+                                    FirozaResponsivePair(
+                                        minTwoColumnWidth = 280.dp,
+                                        spacing = 8.dp,
+                                        first = { mod ->
+                                            OutlinedButton(
+                                                onClick = { onNavigateToPurchase(sup.supplier) },
+                                                shape = FirozaButtonShape,
+                                                modifier = mod.heightIn(min = 44.dp)
+                                            ) {
+                                                Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.quickPurchase))
+                                            }
+                                        },
+                                        second = { mod ->
+                                            if (products.isNotEmpty()) {
+                                                OutlinedButton(
+                                                    onClick = { purchaseReturnSupplier = sup.supplier },
+                                                    shape = FirozaButtonShape,
+                                                    modifier = mod.heightIn(min = 44.dp).testTag("supplier_return_btn_${sup.supplier}")
+                                                ) {
+                                                    Icon(Icons.Default.AssignmentReturn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(str(StrKey.purchaseReturn))
+                                                }
+                                            } else {
+                                                Spacer(mod)
+                                            }
+                                        }
+                                    )
 
                                     if (sup.due > 0.005) {
                                         Row(
@@ -499,19 +547,32 @@ fun SupplierDuesScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(str(StrKey.ledger), fontWeight = FontWeight.SemiBold)
-                                        OutlinedButton(
-                                            onClick = {
-                                                PrintAndExport.printSupplierLedger(
-                                                    context, lang, businessInfo, sup, ledger
-                                                )
-                                            },
-                                            shape = FirozaButtonShape,
-                                            modifier = Modifier.heightIn(min = 42.dp).testTag("supplier_print_ledger_${sup.supplier}")
-                                        ) {
-                                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(str(StrKey.print))
+                                        Text(str(StrKey.ledger), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    PrintAndExport.shareSupplierLedgerPdf(
+                                                        context, lang, businessInfo, sup, ledger
+                                                    )
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 42.dp).testTag("supplier_share_ledger_${sup.supplier}")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    PrintAndExport.printSupplierLedger(
+                                                        context, lang, businessInfo, sup, ledger
+                                                    )
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 42.dp).testTag("supplier_print_ledger_${sup.supplier}")
+                                            ) {
+                                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.print))
+                                            }
                                         }
                                     }
 
@@ -533,10 +594,13 @@ fun SupplierDuesScreen(
                                                         ) {
                                                             Column(modifier = Modifier.weight(1f)) {
                                                                 Text(
-                                                                    text = if (entry.entryType == "receipt") {
-                                                                        "${entry.productName ?: str(StrKey.receiveStock)} (x${entry.quantity ?: 0})"
-                                                                    } else str(StrKey.paySupplier),
-                                                                    fontWeight = FontWeight.SemiBold
+                                                                    text = when (entry.entryType) {
+                                                                        "receipt" -> "${entry.productName ?: str(StrKey.receiveStock)} (x${entry.quantity ?: 0})"
+                                                                        "return" -> "${str(StrKey.purchaseReturn)} ${entry.productName?.let { "($it)" }.orEmpty()}"
+                                                                        else -> str(StrKey.paySupplier)
+                                                                    },
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = if (entry.entryType == "return") semantic.warning else MaterialTheme.colorScheme.onSurface
                                                                 )
                                                                 Text(
                                                                     Formatters.formatDate(entry.createdAt) +
@@ -545,7 +609,15 @@ fun SupplierDuesScreen(
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                                 )
                                                             }
-                                                            Text(Formatters.money(entry.amount), fontWeight = FontWeight.Bold)
+                                                            Text(
+                                                                text = if (entry.entryType == "return") "-${Formatters.money(entry.amount)}" else Formatters.money(entry.amount),
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = when (entry.entryType) {
+                                                                    "return" -> semantic.warning
+                                                                    "payment" -> semantic.success
+                                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                                }
+                                                            )
                                                         }
                                                         if (!entry.note.isNullOrBlank()) {
                                                             Text(entry.note, style = MaterialTheme.typography.bodySmall)
@@ -556,19 +628,33 @@ fun SupplierDuesScreen(
                                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                                 verticalAlignment = Alignment.CenterVertically
                                                             ) {
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        PrintAndExport.printPaymentVoucher(
-                                                                            context, lang, businessInfo, entry.id,
-                                                                            entry.createdAt, entry.supplier, user.fullName,
-                                                                            entry.amount, entry.note
-                                                                        )
-                                                                    },
-                                                                    shape = FirozaButtonShape
-                                                                ) {
-                                                                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                                    Spacer(Modifier.width(4.dp))
-                                                                    Text(str(StrKey.paymentVoucher))
+                                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                                    OutlinedButton(
+                                                                        onClick = {
+                                                                            PrintAndExport.printPaymentVoucher(
+                                                                                context, lang, businessInfo, entry.id,
+                                                                                entry.createdAt, entry.supplier, user.fullName,
+                                                                                entry.amount, entry.note
+                                                                            )
+                                                                        },
+                                                                        shape = FirozaButtonShape
+                                                                    ) {
+                                                                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                        Spacer(Modifier.width(4.dp))
+                                                                        Text(str(StrKey.paymentVoucher))
+                                                                    }
+                                                                    OutlinedButton(
+                                                                        onClick = {
+                                                                            PrintAndExport.sharePaymentVoucherPdf(
+                                                                                context, lang, businessInfo, entry.id,
+                                                                                entry.createdAt, entry.supplier, user.fullName,
+                                                                                entry.amount, entry.note
+                                                                            )
+                                                                        },
+                                                                        shape = FirozaButtonShape
+                                                                    ) {
+                                                                        Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
+                                                                    }
                                                                 }
                                                                 RecordActionsInline(
                                                                     canEdit = true,
@@ -622,5 +708,192 @@ fun SupplierDuesScreen(
                 deletePayment = null
             }
         )
+    }
+
+    purchaseReturnSupplier?.let { supName ->
+        if (products.isNotEmpty()) {
+            PurchaseReturnDialog(
+                supplier = supName,
+                products = products,
+                imeis = imeis,
+                onDismiss = { purchaseReturnSupplier = null },
+                onSubmit = { productId, imei, qty, creditAmt, note ->
+                    onRecordPurchaseReturn(supName, productId, null, imei, qty, creditAmt, note)
+                    purchaseReturnSupplier = null
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PurchaseReturnDialog(
+    supplier: String,
+    products: List<ProductStockRow>,
+    imeis: List<ImeiUnitEntity>,
+    onDismiss: () -> Unit,
+    onSubmit: (productId: String, imei: String?, qty: Int, creditAmount: Double, note: String?) -> Unit
+) {
+    var selectedProductId by remember(products) { mutableStateOf(products.first().id) }
+    val selectedProd = products.find { it.id == selectedProductId } ?: products.first()
+    val inStockImeis = remember(imeis, selectedProd.id) {
+        imeis.filter { it.productId == selectedProd.id && it.status == "in_stock" }.map { it.imei }
+    }
+    var imeiInput by remember(selectedProd.id) { mutableStateOf(inStockImeis.firstOrNull() ?: "") }
+    var qtyText by remember(selectedProd.id) { mutableStateOf("1") }
+    var creditText by remember(selectedProd.id) {
+        mutableStateOf(Formatters.moneyInput(selectedProd.costPrice ?: 0.0))
+    }
+    var note by remember { mutableStateOf("") }
+    var showScanner by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val imeiWrongMsg = str(StrKey.imeiWrong)
+
+    FirozaFormDialog(
+        title = str(StrKey.purchaseReturn),
+        subtitle = supplier,
+        onDismissRequest = onDismiss,
+        actions = {
+            TextButton(onClick = onDismiss, shape = FirozaButtonShape) { Text(str(StrKey.cancel)) }
+            Button(
+                shape = FirozaButtonShape,
+                onClick = {
+                    val credit = creditText.toDoubleOrNull()
+                    if (credit == null || credit < 0.0) {
+                        err = "Valid credit amount required"
+                        return@Button
+                    }
+                    if (selectedProd.isSmartphone) {
+                        val clean = Formatters.extractImei(imeiInput)
+                        if (!Formatters.isValidImeiFormat(clean)) {
+                            err = imeiWrongMsg
+                            return@Button
+                        }
+                        onSubmit(selectedProd.id, clean, 1, credit, note.ifBlank { null })
+                    } else {
+                        val qty = qtyText.toIntOrNull() ?: 0
+                        if (qty <= 0) {
+                            err = "Positive quantity required"
+                            return@Button
+                        }
+                        onSubmit(selectedProd.id, null, qty, credit, note.ifBlank { null })
+                    }
+                },
+                modifier = Modifier.testTag("purchase_return_confirm_btn")
+            ) {
+                Text(str(StrKey.confirm))
+            }
+        }
+    ) {
+        FirozaEntityDropdown(
+            label = str(StrKey.selectProduct),
+            selectedText = selectedProd.name,
+            items = products,
+            itemLabel = { it.name },
+            itemSubLabel = { "${str(StrKey.stock)}: ${it.stockQty}" },
+            isSelected = { it.id == selectedProd.id },
+            searchable = products.size > 6,
+            searchFilter = { p, q -> p.name.lowercase().contains(q) },
+            leadingIcon = Icons.Default.PhoneAndroid,
+            onSelect = { selectedProductId = it.id; err = null },
+            modifier = Modifier.fillMaxWidth().testTag("purchase_return_product_dropdown")
+        )
+
+        if (selectedProd.isSmartphone) {
+            if (inStockImeis.isNotEmpty()) {
+                FirozaEntityDropdown(
+                    label = "IMEI (${str(StrKey.inStockStatus)})",
+                    selectedText = imeiInput,
+                    items = inStockImeis,
+                    itemLabel = { it },
+                    isSelected = { it == imeiInput },
+                    searchable = inStockImeis.size > 5,
+                    searchFilter = { im, q -> im.contains(q) },
+                    onSelect = { imeiInput = it; err = null },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = imeiInput,
+                    onValueChange = { imeiInput = it.filter(Char::isDigit).take(15); err = null },
+                    label = { Text(str(StrKey.typeImei)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f).testTag("purchase_return_imei_input")
+                )
+                OutlinedButton(
+                    onClick = { showScanner = !showScanner },
+                    shape = FirozaButtonShape,
+                    modifier = Modifier.heightIn(min = 52.dp)
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = str(StrKey.scan))
+                }
+            }
+            if (showScanner) {
+                ImeiScannerPanel(
+                    mode = "receive",
+                    salesmanId = "",
+                    alreadyInCart = emptySet(),
+                    autoStartScan = true,
+                    onValidateImei = { raw, _, _ ->
+                        val clean = Formatters.extractImei(raw)
+                        val ok = Formatters.isValidImeiFormat(clean)
+                        ImeiCheckResult(ok, clean, if (ok) "ok" else null, clean, 0.0)
+                    },
+                    onAccepted = { imei, _, _, _ ->
+                        imeiInput = imei
+                        showScanner = false
+                    }
+                )
+            }
+        } else {
+            OutlinedTextField(
+                value = qtyText,
+                onValueChange = {
+                    qtyText = it.filter(Char::isDigit)
+                    val q = qtyText.toIntOrNull() ?: 0
+                    creditText = Formatters.moneyInput((selectedProd.costPrice ?: 0.0) * q)
+                    err = null
+                },
+                label = { Text("${str(StrKey.quantity)} (${str(StrKey.stock)}: ${selectedProd.stockQty})") },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().testTag("purchase_return_qty_input")
+            )
+        }
+
+        OutlinedTextField(
+            value = creditText,
+            onValueChange = { creditText = it; err = null },
+            label = { Text(str(StrKey.creditAmount)) },
+            singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth().testTag("purchase_return_credit_input")
+        )
+
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(str(StrKey.note)) },
+            singleLine = true,
+            shape = FirozaFieldShape,
+            colors = firozaFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (err != null) {
+            Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

@@ -351,10 +351,10 @@ interface DealerRiskDao {
 
 @Dao
 interface AuditAndExportDao {
-    @Query("SELECT * FROM business_audit ORDER BY createdAt DESC LIMIT 100")
+    @Query("SELECT * FROM business_audit ORDER BY createdAt DESC LIMIT 500")
     fun observeAudit(): Flow<List<BusinessAuditEntity>>
 
-    @Query("SELECT * FROM business_audit WHERE action = 'access_change' ORDER BY createdAt DESC LIMIT 50")
+    @Query("SELECT * FROM business_audit WHERE action IN ('access_change', 'password_reset', 'salesman_compensation') ORDER BY createdAt DESC LIMIT 200")
     fun observeAccessHistory(): Flow<List<BusinessAuditEntity>>
 
     @Query("SELECT * FROM business_audit ORDER BY createdAt ASC, id ASC")
@@ -377,4 +377,79 @@ interface AuditAndExportDao {
 
     @Query("SELECT * FROM business_exports WHERE id = :id LIMIT 1")
     suspend fun getExportById(id: String): BusinessExportEntity?
+}
+
+@Dao
+interface ExpenseDao {
+    @Query("SELECT * FROM expenses ORDER BY spentOn DESC, createdAt DESC")
+    fun observeAll(): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses ORDER BY id ASC")
+    suspend fun getAll(): List<ExpenseEntity>
+
+    @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ExpenseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(expense: ExpenseEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(expenses: List<ExpenseEntity>)
+
+    @Update
+    suspend fun update(expense: ExpenseEntity)
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM expenses")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface SalesReturnDao {
+    @Query("SELECT * FROM sales_returns ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<SalesReturnEntity>>
+
+    @Query("SELECT * FROM sales_returns ORDER BY id ASC")
+    suspend fun getAll(): List<SalesReturnEntity>
+
+    @Query("SELECT * FROM sales_returns WHERE saleId = :saleId ORDER BY createdAt DESC")
+    suspend fun getBySaleId(saleId: String): List<SalesReturnEntity>
+
+    @Query("SELECT * FROM sales_returns WHERE retailerId = :retailerId ORDER BY createdAt DESC")
+    suspend fun getByRetailer(retailerId: String): List<SalesReturnEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(ret: SalesReturnEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(rets: List<SalesReturnEntity>)
+
+    @Query("DELETE FROM sales_returns WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM sales_returns")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface PurchaseReturnDao {
+    @Query("SELECT * FROM purchase_returns ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<PurchaseReturnEntity>>
+
+    @Query("SELECT * FROM purchase_returns ORDER BY id ASC")
+    suspend fun getAll(): List<PurchaseReturnEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(ret: PurchaseReturnEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(rets: List<PurchaseReturnEntity>)
+
+    @Query("DELETE FROM purchase_returns WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM purchase_returns")
+    suspend fun deleteAll()
 }

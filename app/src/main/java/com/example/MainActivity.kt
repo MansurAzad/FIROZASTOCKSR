@@ -53,8 +53,11 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
@@ -99,6 +103,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +111,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -122,8 +128,11 @@ import com.example.ui.components.BusinessInfoDialog
 import com.example.ui.components.EmptyStateBanner
 import com.example.ui.components.FirozaButtonShape
 import com.example.ui.components.FirozaCardShape
+import com.example.ui.components.ImeiTrackerDialog
+import com.example.ui.components.PinLockOverlay
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.RetailersScreen
 import com.example.ui.screens.SalesScreen
@@ -134,8 +143,10 @@ import com.example.ui.screens.StockIssueScreen
 import com.example.ui.screens.SupplierDuesScreen
 import com.example.ui.screens.UserAccessScreen
 import com.example.ui.theme.FirozaTheme
+import com.example.util.AlertNotifier
 import com.example.widget.WidgetDeepLinks
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 enum class AppRoute(
     val key: StrKey,
@@ -151,6 +162,7 @@ enum class AppRoute(
     SALESMEN(StrKey.salesmen, Icons.Filled.Group, Icons.Outlined.Group, adminOnly = true),
     SETTLEMENT(StrKey.settlement, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     SUPPLIER_DUES(StrKey.supplierDues, Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong, adminOnly = true),
+    EXPENSES(StrKey.expenses, Icons.Filled.Receipt, Icons.Outlined.Receipt),
     USER_ACCESS(StrKey.userAccess, Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts, adminOnly = true),
     SETTINGS(StrKey.settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 }
@@ -210,12 +222,26 @@ class MainActivity : ComponentActivity() {
             val businessInfo by viewModel.businessInfo.collectAsStateWithLifecycle()
             val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
             val busy by viewModel.busy.collectAsStateWithLifecycle()
+            val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
+            val pinUnlocked by viewModel.pinUnlocked.collectAsStateWithLifecycle()
+            val alertsEnabled by viewModel.alertsEnabled.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
+            val appContext = LocalContext.current
 
             LaunchedEffect(Unit) {
                 viewModel.events.collect { evt ->
                     when (evt) {
                         is UiEvent.ShowMessage -> snackbarHostState.showSnackbar(evt.message)
+                    }
+                }
+            }
+
+            LaunchedEffect(currentUser?.id, alertsEnabled, pinUnlocked) {
+                val u = currentUser
+                if (u != null && u.active) {
+                    AlertNotifier.schedulePeriodicChecks(appContext, alertsEnabled)
+                    if (alertsEnabled && (!securitySettings.hasPin || pinUnlocked)) {
+                        AlertNotifier.evaluateAndNotify(appContext, forceCheck = false)
                     }
                 }
             }
@@ -234,6 +260,13 @@ class MainActivity : ComponentActivity() {
                         )
                     } else if (!user.active) {
                         InactiveAccountScreen(
+                            onSignOut = { viewModel.signOut() }
+                        )
+                    } else if (!pinUnlocked && securitySettings.hasPin) {
+                        PinLockOverlay(
+                            businessName = businessInfo.name,
+                            userName = user.fullName,
+                            onVerifyPin = { viewModel.verifyPin(it) },
                             onSignOut = { viewModel.signOut() }
                         )
                     } else {
@@ -283,11 +316,16 @@ private fun FirozaMainShell(
     pendingWidgetNav: WidgetNavRequest?,
     onConsumeWidgetNav: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val navStack = remember(user.id) { mutableStateListOf(AppRoute.DASHBOARD) }
     var deepLink by remember(user.id) { mutableStateOf(NavDeepLinkContext()) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showBusinessDialog by remember { mutableStateOf(false) }
+    var showImeiTracker by remember { mutableStateOf(false) }
+
+    val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
 
     val allowedRoutes = remember(user.isAdmin) {
         AppRoute.entries.filter { !it.adminOnly || user.isAdmin }
@@ -412,6 +450,20 @@ private fun FirozaMainShell(
                         },
                         actions = {
                             IconButton(
+                                onClick = { showImeiTracker = true },
+                                modifier = Modifier.testTag("topbar_imei_tracker_btn")
+                            ) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = str(StrKey.imeiTracker))
+                            }
+                            if (securitySettings.hasPin) {
+                                IconButton(
+                                    onClick = { viewModel.lockAppNow() },
+                                    modifier = Modifier.testTag("topbar_lock_btn")
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = str(StrKey.securityPin))
+                                }
+                            }
+                            IconButton(
                                 onClick = { viewModel.setLang(if (lang == AppLang.BN) AppLang.EN else AppLang.BN) },
                                 modifier = Modifier.testTag("topbar_lang_btn")
                             ) {
@@ -530,6 +582,10 @@ private fun FirozaMainShell(
                                     onNavigateToSupplierDues = {
                                         navigateTo(AppRoute.SUPPLIER_DUES)
                                     },
+                                    onNavigateToExpenses = {
+                                        navigateTo(AppRoute.EXPENSES)
+                                    },
+                                    onOpenImeiTracker = { showImeiTracker = true },
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
@@ -561,11 +617,15 @@ private fun FirozaMainShell(
                                     onReceiveStock = { pid, ims, qty, sup, purRef, batchRef, cost, dt, note ->
                                         viewModel.receiveStock(pid, ims, qty, sup, purRef, batchRef, cost, dt, note, doneMsg)
                                     },
+                                    onReceiveStockBatch = { lines, sup, purRef, batchRef, dt, note ->
+                                        viewModel.receiveStockBatch(lines, sup, purRef, batchRef, dt, note, doneMsg)
+                                    },
                                     onLoadReceipts = { pid -> viewModel.getProductReceipts(pid) },
                                     onManageRecord = { table, id, act, vals, reason ->
                                         viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                     },
                                     onNavigateToStockIssue = { navigateTo(AppRoute.STOCK_ISSUE) },
+                                    onOpenImeiTracker = { showImeiTracker = true },
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
@@ -590,6 +650,8 @@ private fun FirozaMainShell(
                             }
                             AppRoute.SALES -> {
                                 val allImeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                val saleHistoryRows by viewModel.saleHistoryRows.collectAsStateWithLifecycle()
+                                val salesReturns by viewModel.allSalesReturns.collectAsStateWithLifecycle()
                                 SalesScreen(
                                     user = user,
                                     businessInfo = businessInfo,
@@ -597,6 +659,8 @@ private fun FirozaMainShell(
                                     users = users,
                                     products = productRows,
                                     imeis = allImeis,
+                                    saleHistoryRows = saleHistoryRows,
+                                    salesReturns = salesReturns,
                                     busy = busy,
                                     initialRetailerId = deepLink.retailerId,
                                     initialSalesmanId = deepLink.salesmanId,
@@ -605,15 +669,22 @@ private fun FirozaMainShell(
                                     observeSummary = { sid -> viewModel.observeSalesmanSummary(sid) },
                                     onValidateImei = { imei, mode, sid -> viewModel.checkImei(imei, mode, sid) },
                                     onLoadSaleItems = { saleId -> viewModel.getSaleReceiptItems(saleId) },
-                                    onConfirmSale = { rid, sid, cart, paid, onCreated ->
-                                        viewModel.recordSale(rid, cart, paid, doneMsg, sid, onCreated)
+                                    onConfirmSale = { rid, sid, cart, paid, discount, deliveryCharge, onCreated ->
+                                        viewModel.recordSale(rid, cart, paid, doneMsg, sid, discount, deliveryCharge, onCreated)
+                                    },
+                                    onRecordSalesReturn = { saleId, pid, imei, qty, refund, res, repImei, note ->
+                                        viewModel.recordSalesReturn(saleId, pid, imei, qty, refund, res, repImei, note, doneMsg)
+                                    },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                     },
                                     onNavigateToStockIssue = { sid ->
                                         navigateTo(AppRoute.STOCK_ISSUE, salesmanId = sid)
                                     },
                                     onNavigateToRetailers = { retId, dueOnly ->
                                         navigateTo(AppRoute.RETAILERS, retailerId = retId, retailerDueOnly = dueOnly)
-                                    }
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
                             AppRoute.RETAILERS -> RetailersScreen(
@@ -627,7 +698,9 @@ private fun FirozaMainShell(
                                 focusNonce = deepLink.nonce,
                                 observeLedger = { rid, f, t -> viewModel.observeRetailerLedger(rid, f, t) },
                                 onLoadSaleItems = { sid -> viewModel.getSaleReceiptItems(sid) },
-                                onAddRetailer = { n, p, a, sm -> viewModel.addRetailer(n, p, a, sm, doneMsg) },
+                                onAddRetailer = { n, p, a, sm, limit ->
+                                    viewModel.addRetailer(n, p, a, sm, limit, doneMsg)
+                                },
                                 onCollectPayment = { rid, amt, note, onPaid ->
                                     viewModel.collectRetailerPayment(rid, amt, note, doneMsg, onPaid)
                                 },
@@ -682,24 +755,48 @@ private fun FirozaMainShell(
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
-                            AppRoute.SUPPLIER_DUES -> SupplierDuesScreen(
-                                user = user,
-                                businessInfo = businessInfo,
-                                busy = busy,
-                                observeBalances = { f, t -> viewModel.observeSupplierBalances(f, t) },
-                                observeLedger = { s, f, t -> viewModel.observeSupplierLedger(s, f, t) },
-                                onPaySupplier = { s, amt, note, onPaid ->
-                                    viewModel.recordSupplierPayment(s, amt, note, doneMsg, onPaid)
-                                },
-                                onManageRecord = { table, id, act, vals, reason ->
-                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
-                                },
-                                onNavigateToProducts = { navigateTo(AppRoute.PRODUCTS) },
-                                onNavigateToPurchase = { supName ->
-                                    navigateTo(AppRoute.PRODUCTS, supplierName = supName)
-                                },
-                                onShowToast = { viewModel.showMessage(it) }
-                            )
+                            AppRoute.SUPPLIER_DUES -> {
+                                val allImeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                SupplierDuesScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    products = productRows,
+                                    imeis = allImeis,
+                                    busy = busy,
+                                    observeBalances = { f, t -> viewModel.observeSupplierBalances(f, t) },
+                                    observeLedger = { s, f, t -> viewModel.observeSupplierLedger(s, f, t) },
+                                    onPaySupplier = { s, amt, note, onPaid ->
+                                        viewModel.recordSupplierPayment(s, amt, note, doneMsg, onPaid)
+                                    },
+                                    onRecordPurchaseReturn = { sup, pid, rid, imei, qty, credit, note ->
+                                        viewModel.recordPurchaseReturn(sup, pid, rid, imei, qty, credit, note, doneMsg)
+                                    },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                    },
+                                    onNavigateToProducts = { navigateTo(AppRoute.PRODUCTS) },
+                                    onNavigateToPurchase = { supName ->
+                                        navigateTo(AppRoute.PRODUCTS, supplierName = supName)
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) }
+                                )
+                            }
+                            AppRoute.EXPENSES -> {
+                                val expenses by viewModel.allExpenses.collectAsStateWithLifecycle()
+                                ExpensesScreen(
+                                    user = user,
+                                    expenses = expenses,
+                                    users = users,
+                                    busy = busy,
+                                    onAddExpense = { cat, title, amt, smId, spentOn, note ->
+                                        viewModel.addExpense(cat, title, amt, smId, spentOn, note, doneMsg)
+                                    },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) }
+                                )
+                            }
                             AppRoute.USER_ACCESS -> {
                                 val accessHistory by viewModel.accessHistory.collectAsStateWithLifecycle()
                                 UserAccessScreen(
@@ -709,6 +806,9 @@ private fun FirozaMainShell(
                                     busy = busy,
                                     onManageUserAccess = { uid, role, active, perms, reason ->
                                         viewModel.manageUserAccess(uid, role, active, perms, reason, doneMsg)
+                                    },
+                                    onResetUserPassword = { uid, newPwd, reason ->
+                                        viewModel.resetUserPassword(uid, newPwd, reason, pwdUpdatedMsg)
                                     }
                                 )
                             }
@@ -720,7 +820,12 @@ private fun FirozaMainShell(
                                 val supplierPayments by viewModel.allSupplierPayments.collectAsStateWithLifecycle()
                                 val stockReceipts by viewModel.allStockReceipts.collectAsStateWithLifecycle()
                                 val imeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                val expenses by viewModel.allExpenses.collectAsStateWithLifecycle()
+                                val salesReturns by viewModel.allSalesReturns.collectAsStateWithLifecycle()
+                                val purchaseReturns by viewModel.allPurchaseReturns.collectAsStateWithLifecycle()
                                 val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+                                val overdueDays by viewModel.overdueDaysThreshold.collectAsStateWithLifecycle()
+                                val alertsEnabled by viewModel.alertsEnabled.collectAsStateWithLifecycle()
                                 val lastBackupSummary by viewModel.lastBackupSummary.collectAsStateWithLifecycle()
                                 val lastBackupMeta by viewModel.lastBackupMeta.collectAsStateWithLifecycle()
                                 val safetySnapshotMeta by viewModel.safetySnapshotMeta.collectAsStateWithLifecycle()
@@ -741,11 +846,39 @@ private fun FirozaMainShell(
                                     supplierPayments = supplierPayments,
                                     stockReceipts = stockReceipts,
                                     imeis = imeis,
+                                    expenses = expenses,
+                                    salesReturns = salesReturns,
+                                    purchaseReturns = purchaseReturns,
                                     auditLogs = auditLogs,
+                                    overdueDaysThreshold = overdueDays,
+                                    alertsEnabled = alertsEnabled,
+                                    securitySettings = securitySettings,
                                     busy = busy,
                                     onSetLang = { viewModel.setLang(it) },
                                     onSaveBusinessInfo = { viewModel.saveBusinessInfo(it) },
                                     onUpdatePassword = { viewModel.updatePassword(it, pwdUpdatedMsg) },
+                                    onSaveOverdueDays = { viewModel.setOverdueDaysThreshold(it, doneMsg) },
+                                    onToggleAlerts = { enabled ->
+                                        viewModel.setAlertsEnabled(enabled, doneMsg)
+                                        AlertNotifier.schedulePeriodicChecks(context, enabled)
+                                    },
+                                    onCheckAlertsNow = {
+                                        scope.launch {
+                                            val (low, due) = AlertNotifier.evaluateAndNotify(context, forceCheck = true)
+                                            viewModel.showMessage(
+                                                if (lang == AppLang.BN) "কম স্টক: $low টি · ওভারডিউ: $due টি"
+                                                else "Low stock: $low · Overdue: $due"
+                                            )
+                                        }
+                                    },
+                                    onSetOwnerPin = { pin, lockOnLaunch ->
+                                        viewModel.setOwnerPin(pin, lockOnLaunch, doneMsg)
+                                    },
+                                    onSetPinLockOnLaunch = { lockOnLaunch ->
+                                        viewModel.setPinLockOnLaunch(lockOnLaunch, doneMsg)
+                                    },
+                                    onClearOwnerPin = { viewModel.clearOwnerPin(doneMsg) },
+                                    onLockNow = { viewModel.lockAppNow() },
                                     onCreateBackupSnapshot = { onReady -> viewModel.createBackupSnapshot(onReady) },
                                     onExportSafetySnapshot = { onReady -> viewModel.exportSafetySnapshot(onReady) },
                                     onInspectBackupJson = { json -> viewModel.inspectBackupJson(json) },
@@ -935,6 +1068,13 @@ private fun FirozaMainShell(
             onSave = { info ->
                 viewModel.saveBusinessInfo(info) { showBusinessDialog = false }
             }
+        )
+    }
+
+    if (showImeiTracker) {
+        ImeiTrackerDialog(
+            onLookupImei = { viewModel.lookupImeiLifecycle(it) },
+            onDismiss = { showImeiTracker = false }
         )
     }
 }

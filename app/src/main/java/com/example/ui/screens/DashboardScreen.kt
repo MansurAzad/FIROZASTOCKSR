@@ -33,7 +33,10 @@ import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Warning
@@ -41,6 +44,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -105,6 +109,8 @@ fun DashboardScreen(
     onNavigateToSalesmen: () -> Unit,
     onNavigateToSettlement: (salesmanId: String?) -> Unit,
     onNavigateToSupplierDues: () -> Unit,
+    onNavigateToExpenses: () -> Unit = {},
+    onOpenImeiTracker: () -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -184,6 +190,16 @@ fun DashboardScreen(
                                 icon = Icons.Default.Group,
                                 onClick = onNavigateToSalesmen
                             )
+                            QuickActionPill(
+                                label = str(StrKey.expenses),
+                                icon = Icons.Default.Receipt,
+                                onClick = onNavigateToExpenses
+                            )
+                            QuickActionPill(
+                                label = str(StrKey.imeiTracker),
+                                icon = Icons.Default.QrCodeScanner,
+                                onClick = onOpenImeiTracker
+                            )
                         } else {
                             if (user.permissions.sales) {
                                 QuickActionPill(
@@ -201,6 +217,16 @@ fun DashboardScreen(
                                 label = str(StrKey.settlement),
                                 icon = Icons.Default.AccountBalanceWallet,
                                 onClick = { onNavigateToSettlement(null) }
+                            )
+                            QuickActionPill(
+                                label = str(StrKey.expenses),
+                                icon = Icons.Default.Receipt,
+                                onClick = onNavigateToExpenses
+                            )
+                            QuickActionPill(
+                                label = str(StrKey.imeiTracker),
+                                icon = Icons.Default.QrCodeScanner,
+                                onClick = onOpenImeiTracker
                             )
                         }
                     }
@@ -268,7 +294,26 @@ fun DashboardScreen(
                             onClick = { onNavigateToProducts(false) }
                         )
                     )
+                    add(
+                        KpiTileSpec(
+                            label = str(StrKey.monthExpenses),
+                            value = Formatters.money(insights.monthExpenses),
+                            subtext = "${str(StrKey.totalExpenses)}: ${Formatters.money(insights.totalExpenses)}",
+                            highlightColor = semantic.warning,
+                            icon = Icons.Default.Receipt,
+                            onClick = onNavigateToExpenses
+                        )
+                    )
                     if (user.isAdmin) {
+                        add(
+                            KpiTileSpec(
+                                label = str(StrKey.netProfit),
+                                value = Formatters.money(insights.netProfit),
+                                highlightColor = if (insights.netProfit >= 0.0) semantic.success else errorColor,
+                                icon = Icons.Default.TrendingUp,
+                                onClick = onNavigateToExpenses
+                            )
+                        )
                         add(
                             KpiTileSpec(
                                 label = str(StrKey.warehouseStock),
@@ -336,7 +381,7 @@ fun DashboardScreen(
             item(key = "overdue_section") {
                 Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
                     FirozaSectionCard(
-                        title = str(StrKey.overdueRetailers),
+                        title = "${str(StrKey.overdueRetailers)} (${insights.overdueDaysThreshold} ${str(StrKey.days)}+)",
                         headerAction = if (insights.overdue.isNotEmpty()) {
                             {
                                 OutlinedButton(
@@ -396,6 +441,27 @@ fun DashboardScreen(
                                                 "${r.ageDays} ${str(StrKey.days)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                PrintAndExport.shareOverdueReminder(
+                                                    context = context,
+                                                    lang = lang,
+                                                    business = businessInfo,
+                                                    retailerName = r.name,
+                                                    phone = r.phone,
+                                                    totalDue = r.totalDue,
+                                                    overdueAmount = r.overdueAmount,
+                                                    ageDays = r.ageDays
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("dashboard_overdue_share_${r.id}")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Share,
+                                                contentDescription = str(StrKey.shareDueReminder),
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                         Icon(
@@ -467,6 +533,7 @@ fun DashboardScreen(
                     Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
                         DealerRiskSection(
                             risks = dealerRisks,
+                            businessInfo = businessInfo,
                             busy = busy,
                             onAssessRisk = onAssessRisk,
                             onSetBlock = onSetDealerBlock,

@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.BusinessAuditEntity
 import com.example.data.local.DepositEntity
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.ProductEntity
+import com.example.data.local.PurchaseReturnEntity
 import com.example.data.local.RetailerEntity
 import com.example.data.local.RetailerPaymentEntity
 import com.example.data.local.SaleEntity
+import com.example.data.local.SalesReturnEntity
 import com.example.data.local.StockMovementEntity
 import com.example.data.local.StockReceiptEntity
 import com.example.data.local.SupplierPaymentEntity
@@ -18,12 +21,14 @@ import com.example.data.repository.FirozaRepository
 import com.example.domain.ActionPermissions
 import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
+import com.example.domain.BatchPurchaseLine
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
 import com.example.domain.CurrentUser
 import com.example.domain.DashboardInsights
 import com.example.domain.DealerRiskRow
 import com.example.domain.ImeiCheckResult
+import com.example.domain.ImeiLifecycleReport
 import com.example.domain.LastBackupMeta
 import com.example.domain.ProductStockRow
 import com.example.domain.ReceiptItemLine
@@ -33,12 +38,15 @@ import com.example.domain.RestoreOptions
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerLedgerEntry
 import com.example.domain.SafetySnapshotMeta
+import com.example.domain.SaleHistoryRow
 import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanSummaryData
+import com.example.domain.SecuritySettings
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
 import com.example.i18n.AppLang
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,6 +143,18 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
 
+    val allExpenses: StateFlow<List<ExpenseEntity>> = repo.allExpensesFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allSalesReturns: StateFlow<List<SalesReturnEntity>> = repo.allSalesReturnsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allPurchaseReturns: StateFlow<List<PurchaseReturnEntity>> = repo.allPurchaseReturnsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
     val auditLogs: StateFlow<List<BusinessAuditEntity>> = repo.auditFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
@@ -143,10 +163,39 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
 
+    val overdueDaysThreshold: StateFlow<Int> = repo.overdueDaysFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), 30
+    )
+
+    val alertsEnabled: StateFlow<Boolean> = repo.alertsEnabledFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), false
+    )
+
+    val securitySettings: StateFlow<SecuritySettings> = repo.securitySettingsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), SecuritySettings()
+    )
+
+    private val _pinUnlocked = MutableStateFlow(true)
+    val pinUnlocked: StateFlow<Boolean> = _pinUnlocked.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val sec = repo.securitySettingsFlow.first()
+            if (sec.hasPin && sec.lockOnLaunch) {
+                _pinUnlocked.value = false
+            }
+        }
+    }
+
     val dashboardInsights: StateFlow<DashboardInsights?> = currentUser.flatMapLatest { user ->
         if (user == null || !user.active) flowOf(null)
         else repo.observeDashboardInsights(user)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val saleHistoryRows: StateFlow<List<SaleHistoryRow>> = currentUser.flatMapLatest { user ->
+        if (user == null || !user.active) flowOf(emptyList())
+        else repo.observeSaleHistoryRows(user)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val salesmanDashboardRows: StateFlow<List<SalesmanDashboardRow>> = repo.observeSalesmanDashboardRows()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -214,10 +263,76 @@ class MainViewModel(
         }
     }
 
+    suspend fun lookupImeiLifecycle(imei: String): ImeiLifecycleReport? =
+        repo.lookupImeiLifecycle(imei)
+
+    fun setOverdueDaysThreshold(days: Int, successMsg: String) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg) {
+            repo.setOverdueDaysThreshold(actorId, days)
+        }
+    }
+
+    fun setAlertsEnabled(enabled: Boolean, successMsg: String = "") {
+        runAction(successMsg) {
+            repo.setAlertsEnabled(enabled)
+        }
+    }
+
+    fun setOwnerPin(pin: String, lockOnLaunch: Boolean, successMsg: String, onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.setOwnerPin(actorId, pin, lockOnLaunch)
+            _pinUnlocked.value = true
+        }
+    }
+
+    fun setPinLockOnLaunch(lockOnLaunch: Boolean, successMsg: String) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg) {
+            repo.setPinLockOnLaunch(actorId, lockOnLaunch)
+        }
+    }
+
+    fun clearOwnerPin(successMsg: String, onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.clearOwnerPin(actorId)
+            _pinUnlocked.value = true
+        }
+    }
+
+    suspend fun verifyPin(pin: String): Boolean {
+        val ok = repo.verifyOwnerPin(pin)
+        if (ok) {
+            _pinUnlocked.value = true
+        }
+        return ok
+    }
+
+    fun lockAppNow() {
+        if (securitySettings.value.hasPin) {
+            _pinUnlocked.value = false
+        }
+    }
+
     fun updatePassword(newPassword: String, successMsg: String, onDone: () -> Unit = {}) {
         val uid = currentUser.value?.id ?: return
         runAction(successMsg, onDone) {
             repo.updatePassword(uid, newPassword)
+        }
+    }
+
+    fun resetUserPassword(
+        targetUserId: String,
+        newPassword: String,
+        reason: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.resetUserPassword(actorId, targetUserId, newPassword, reason)
         }
     }
 
@@ -289,6 +404,22 @@ class MainViewModel(
         }
     }
 
+    fun receiveStockBatch(
+        lines: List<BatchPurchaseLine>,
+        supplier: String,
+        purchaseReference: String,
+        batchReference: String?,
+        receivedOn: String,
+        note: String?,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.receiveStockBatch(actorId, lines, supplier, purchaseReference, batchReference, receivedOn, note)
+        }
+    }
+
     fun issueStock(salesmanId: String, cart: List<CartLine>, successMsg: String, onDone: () -> Unit = {}) {
         val actorId = currentUser.value?.id ?: return
         runAction(successMsg, onDone) {
@@ -302,13 +433,17 @@ class MainViewModel(
         paid: Double,
         successMsg: String,
         salesmanId: String? = null,
+        discount: Double = 0.0,
+        deliveryCharge: Double = 0.0,
         onSaleCreated: (String) -> Unit
     ) {
         val actorId = currentUser.value?.id ?: return
         viewModelScope.launch {
             _busy.value = true
             try {
-                val saleId = repo.recordSale(actorId, retailerId, cart, paid, salesmanId)
+                val saleId = repo.recordSale(
+                    actorId, retailerId, cart, paid, salesmanId, discount, deliveryCharge
+                )
                 onWidgetsInvalidated()
                 _events.emit(UiEvent.ShowMessage(successMsg, false))
                 onSaleCreated(saleId)
@@ -317,6 +452,57 @@ class MainViewModel(
             } finally {
                 _busy.value = false
             }
+        }
+    }
+
+    fun recordSalesReturn(
+        saleId: String,
+        productId: String,
+        imei: String?,
+        qty: Int,
+        refundAmount: Double,
+        resolution: String,
+        replacementImei: String?,
+        note: String?,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.recordSalesReturn(actorId, saleId, productId, imei, qty, refundAmount, resolution, replacementImei, note)
+        }
+    }
+
+    fun recordPurchaseReturn(
+        supplier: String,
+        productId: String,
+        receiptId: String?,
+        imei: String?,
+        qty: Int,
+        creditAmount: Double,
+        note: String?,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.recordPurchaseReturn(actorId, supplier, productId, receiptId, imei, qty, creditAmount, note)
+        }
+    }
+
+    fun addExpense(
+        category: String,
+        title: String,
+        amount: Double,
+        salesmanId: String?,
+        spentOn: String,
+        note: String?,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.addExpense(actorId, category, title, amount, salesmanId, spentOn, note)
         }
     }
 
@@ -338,12 +524,13 @@ class MainViewModel(
         phone: String?,
         address: String?,
         salesmanId: String,
+        creditLimit: Double = 0.0,
         successMsg: String,
         onDone: () -> Unit = {}
     ) {
         val actorId = currentUser.value?.id ?: return
         runAction(successMsg, onDone) {
-            repo.addRetailer(actorId, name, phone, address, salesmanId)
+            repo.addRetailer(actorId, name, phone, address, salesmanId, creditLimit)
         }
     }
 

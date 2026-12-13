@@ -4,12 +4,18 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.util.Base64
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileOutputStream
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -150,7 +156,10 @@ object PrintAndExport {
         salesmanName: String,
         items: List<ReceiptItemLine>,
         total: Double,
-        paid: Double
+        paid: Double,
+        subtotal: Double = total,
+        discount: Double = 0.0,
+        deliveryCharge: Double = 0.0
     ) {
         val t = { k: StrKey -> I18nDict.get(k, lang) }
         val rowsHtml = items.joinToString("") { item ->
@@ -165,6 +174,17 @@ object PrintAndExport {
                   <td class="num">${esc(Formatters.money(item.qty * item.unitPrice))}</td>
                 </tr>
             """.trimIndent()
+        }
+        val adjustmentsHtml = buildString {
+            if (discount > 0.005 || deliveryCharge > 0.005) {
+                append("<tr><td>${esc(t(StrKey.subtotal))}</td><td class=\"num\">${esc(Formatters.money(subtotal))}</td></tr>")
+            }
+            if (discount > 0.005) {
+                append("<tr><td>${esc(t(StrKey.discount))}</td><td class=\"num\">-${esc(Formatters.money(discount))}</td></tr>")
+            }
+            if (deliveryCharge > 0.005) {
+                append("<tr><td>${esc(t(StrKey.deliveryCharge))}</td><td class=\"num\">+${esc(Formatters.money(deliveryCharge))}</td></tr>")
+            }
         }
         val body = """
             <div class="meta">
@@ -189,9 +209,10 @@ object PrintAndExport {
               <tbody>$rowsHtml</tbody>
             </table>
             <table class="totals">
+              $adjustmentsHtml
               <tr><td>${esc(t(StrKey.total))}</td><td class="num"><strong>${esc(Formatters.money(total))}</strong></td></tr>
               <tr><td>${esc(t(StrKey.paid))}</td><td class="num">${esc(Formatters.money(paid))}</td></tr>
-              <tr><td>${esc(t(StrKey.due))}</td><td class="num"><strong>${esc(Formatters.money(total - paid))}</strong></td></tr>
+              <tr><td>${esc(t(StrKey.due))}</td><td class="num"><strong>${esc(Formatters.money((total - paid).coerceAtLeast(0.0)))}</strong></td></tr>
             </table>
             <div class="sig">
               <div>${esc(t(StrKey.salesmen))}</div>
@@ -276,7 +297,11 @@ object PrintAndExport {
     ) {
         val t = { k: StrKey -> I18nDict.get(k, lang) }
         val rowsHtml = entries.joinToString("") { e ->
-            val kind = if (e.entryType == "sale") t(StrKey.sales) else t(StrKey.collectPayment)
+            val kind = when (e.entryType) {
+                "sale" -> t(StrKey.sales)
+                "return" -> t(StrKey.customerReturn)
+                else -> t(StrKey.collectPayment)
+            }
             val amt = if (e.entryType == "sale") e.total ?: 0.0 else e.amount ?: 0.0
             val extra = if (e.entryType == "sale") "${t(StrKey.paid)}: ${Formatters.money(e.paid)}" else e.note.orEmpty()
             """
@@ -440,9 +465,11 @@ object PrintAndExport {
     ) {
         val t = { k: StrKey -> I18nDict.get(k, lang) }
         val rowsHtml = entries.joinToString("") { e ->
-            val kind = if (e.entryType == "receipt") {
-                "${e.productName ?: t(StrKey.receiveStock)} (x${e.quantity ?: 0})"
-            } else t(StrKey.paySupplier)
+            val kind = when (e.entryType) {
+                "receipt" -> "${e.productName ?: t(StrKey.receiveStock)} (x${e.quantity ?: 0})"
+                "return" -> "${t(StrKey.purchaseReturn)} ${e.productName?.let { "($it)" }.orEmpty()}"
+                else -> t(StrKey.paySupplier)
+            }
             val details = listOfNotNull(e.reference, e.note).joinToString(" • ")
             """
                 <tr>
@@ -475,7 +502,6 @@ object PrintAndExport {
 
     fun shareBackupJson(context: Context, fileName: String, jsonText: String) {
         val dir = File(context.cacheDir, "backups").apply { mkdirs() }
-        // Clean previous temporary backup exports to keep cache tidy
         dir.listFiles()?.forEach { old -> old.delete() }
         val file = File(dir, fileName)
         file.writeText(jsonText, Charsets.UTF_8)
@@ -487,5 +513,300 @@ object PrintAndExport {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, fileName))
+    }
+
+    fun shareOverdueReminder(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        retailerName: String,
+        phone: String?,
+        totalDue: Double,
+        overdueAmount: Double,
+        ageDays: Int
+    ) {
+        val message = if (lang == AppLang.BN) {
+            buildString {
+                append("${business.name}\n")
+                append("সম্মানিত $retailerName,\n")
+                append("আপনার বর্তমান মোট বাকি: ${Formatters.money(totalDue)}।")
+                if (overdueAmount > 0.01 && ageDays > 0) {
+                    append("\nএর মধ্যে ${Formatters.money(overdueAmount)} টাকা $ageDays দিন ধরে বকেয়া রয়েছে।")
+                }
+                append("\nঅনুগ্রহ করে সুবিধামতো সময়ে বকেয়া পরিশোধ করার অনুরোধ রইল।\n")
+                append("ধন্যবাদ — ${business.phone}")
+            }
+        } else {
+            buildString {
+                append("${business.name}\n")
+                append("Dear $retailerName,\n")
+                append("Your current outstanding balance is ${Formatters.money(totalDue)}.")
+                if (overdueAmount > 0.01 && ageDays > 0) {
+                    append("\nOf this, ${Formatters.money(overdueAmount)} is overdue by $ageDays days.")
+                }
+                append("\nKindly arrange settlement at your earliest convenience.\n")
+                append("Thank you — ${business.phone}")
+            }
+        }
+        shareText(context, "$retailerName Due Reminder", message, phone)
+    }
+
+    fun shareText(context: Context, subject: String, text: String, phoneHint: String? = null) {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, text)
+            if (!phoneHint.isNullOrBlank()) {
+                putExtra("address", phoneHint)
+            }
+        }
+        context.startActivity(Intent.createChooser(sendIntent, subject))
+    }
+
+    fun shareSaleInvoicePdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        invoiceId: String,
+        dateMillis: Long,
+        retailerName: String,
+        retailerPhone: String?,
+        salesmanName: String,
+        items: List<ReceiptItemLine>,
+        subtotal: Double,
+        discount: Double,
+        deliveryCharge: Double,
+        total: Double,
+        paid: Double
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val lines = mutableListOf<String>()
+        lines += "${t(StrKey.saleInvoice)}  #${invoiceId.take(8)}"
+        lines += "${t(StrKey.date)}: ${Formatters.formatDateTime(dateMillis)}"
+        lines += "${t(StrKey.retailers)}: $retailerName ${retailerPhone?.let { "($it)" }.orEmpty()}"
+        lines += "${t(StrKey.salesmen)}: $salesmanName"
+        lines += "------------------------------------------------------------"
+        for (item in items) {
+            lines += "${item.name}  x${item.qty}  @ ${Formatters.money(item.unitPrice)}  = ${Formatters.money(item.qty * item.unitPrice)}"
+            if (item.imeis.isNotEmpty()) {
+                item.imeis.chunked(2).forEach { chunk ->
+                    lines += "   IMEI: ${chunk.joinToString(", ")}"
+                }
+            }
+        }
+        lines += "------------------------------------------------------------"
+        if (discount > 0.005 || deliveryCharge > 0.005) {
+            lines += "${t(StrKey.subtotal)}: ${Formatters.money(subtotal)}"
+        }
+        if (discount > 0.005) lines += "${t(StrKey.discount)}: -${Formatters.money(discount)}"
+        if (deliveryCharge > 0.005) lines += "${t(StrKey.deliveryCharge)}: +${Formatters.money(deliveryCharge)}"
+        lines += "${t(StrKey.total)}: ${Formatters.money(total)}"
+        lines += "${t(StrKey.paid)}: ${Formatters.money(paid)}"
+        lines += "${t(StrKey.due)}: ${Formatters.money((total - paid).coerceAtLeast(0.0))}"
+
+        val fileName = "Firoza_Invoice_${invoiceId.take(8)}.pdf"
+        val file = renderA4LinesToPdf(context, business, t(StrKey.saleInvoice), lines, fileName)
+        sharePdfFile(context, file, t(StrKey.saleInvoice))
+    }
+
+    fun shareMoneyReceiptPdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        receiptId: String,
+        dateMillis: Long,
+        receivedFrom: String,
+        receivedBy: String,
+        amount: Double,
+        note: String?
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val lines = mutableListOf(
+            "${t(StrKey.moneyReceipt)}  #${receiptId.take(8)}",
+            "${t(StrKey.date)}: ${Formatters.formatDateTime(dateMillis)}",
+            "${t(StrKey.receivedFrom)}: $receivedFrom",
+            "${t(StrKey.amount)}: ${Formatters.money(amount)}",
+            "${t(StrKey.receivedBy)}: $receivedBy"
+        )
+        if (!note.isNullOrBlank()) lines += "${t(StrKey.note)}: $note"
+        val file = renderA4LinesToPdf(context, business, t(StrKey.moneyReceipt), lines, "Firoza_Receipt_${receiptId.take(8)}.pdf")
+        sharePdfFile(context, file, t(StrKey.moneyReceipt))
+    }
+
+    fun sharePaymentVoucherPdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        voucherId: String,
+        dateMillis: Long,
+        supplier: String,
+        paidBy: String,
+        amount: Double,
+        note: String?
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val lines = mutableListOf(
+            "${t(StrKey.paymentVoucher)}  #${voucherId.take(8)}",
+            "${t(StrKey.date)}: ${Formatters.formatDateTime(dateMillis)}",
+            "${t(StrKey.paidTo)}: $supplier",
+            "${t(StrKey.amount)}: ${Formatters.money(amount)}",
+            "${t(StrKey.paidBy)}: $paidBy"
+        )
+        if (!note.isNullOrBlank()) lines += "${t(StrKey.note)}: $note"
+        val file = renderA4LinesToPdf(context, business, t(StrKey.paymentVoucher), lines, "Firoza_Voucher_${voucherId.take(8)}.pdf")
+        sharePdfFile(context, file, t(StrKey.paymentVoucher))
+    }
+
+    fun shareRetailerLedgerPdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        retailerName: String,
+        phone: String?,
+        totalSales: Double,
+        totalPaid: Double,
+        due: Double,
+        entries: List<RetailerLedgerEntry>
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val lines = mutableListOf(
+            "${t(StrKey.retailers)}: $retailerName ${phone?.let { "($it)" }.orEmpty()}",
+            "${t(StrKey.total)}: ${Formatters.money(totalSales)}  |  ${t(StrKey.paid)}: ${Formatters.money(totalPaid)}  |  ${t(StrKey.due)}: ${Formatters.money(due)}",
+            "------------------------------------------------------------"
+        )
+        for (e in entries) {
+            val kind = when (e.entryType) {
+                "sale" -> t(StrKey.sales)
+                "return" -> t(StrKey.customerReturn)
+                else -> t(StrKey.collectPayment)
+            }
+            val amt = if (e.entryType == "sale") e.total ?: 0.0 else e.amount ?: 0.0
+            val extra = if (e.entryType == "sale") "${t(StrKey.paid)}: ${Formatters.money(e.paid)}" else e.note.orEmpty()
+            lines += "${Formatters.formatDate(e.createdAt)} | $kind | ${Formatters.money(amt)} | $extra"
+        }
+        val safeName = retailerName.replace(Regex("[^A-Za-z0-9_-]"), "_").take(14).ifBlank { "Retailer" }
+        val file = renderA4LinesToPdf(context, business, "${t(StrKey.ledger)} - $retailerName", lines, "Firoza_Ledger_$safeName.pdf")
+        sharePdfFile(context, file, t(StrKey.ledger))
+    }
+
+    fun shareSupplierLedgerPdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        balance: SupplierBalanceRow,
+        entries: List<SupplierLedgerEntry>
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val lines = mutableListOf(
+            "${t(StrKey.supplier)}: ${balance.supplier}",
+            "${t(StrKey.purchases)}: ${Formatters.money(balance.purchaseTotal)}  |  ${t(StrKey.paidToSupplier)}: ${Formatters.money(balance.paidTotal)}  |  ${t(StrKey.supplierDue)}: ${Formatters.money(balance.due)}",
+            "------------------------------------------------------------"
+        )
+        for (e in entries) {
+            val kind = when (e.entryType) {
+                "receipt" -> "${e.productName ?: t(StrKey.receiveStock)} x${e.quantity ?: 0}"
+                "return" -> "${t(StrKey.purchaseReturn)} ${e.productName?.let { "($it)" }.orEmpty()}"
+                else -> t(StrKey.paySupplier)
+            }
+            val extra = listOfNotNull(e.reference, e.note).joinToString(" • ")
+            lines += "${Formatters.formatDate(e.createdAt)} | $kind | ${Formatters.money(e.amount)} | $extra"
+        }
+        val safeName = balance.supplier.replace(Regex("[^A-Za-z0-9_-]"), "_").take(14).ifBlank { "Supplier" }
+        val file = renderA4LinesToPdf(context, business, "${t(StrKey.supplierLedger)} - ${balance.supplier}", lines, "Firoza_Supplier_$safeName.pdf")
+        sharePdfFile(context, file, t(StrKey.supplierLedger))
+    }
+
+    private fun renderA4LinesToPdf(
+        context: Context,
+        business: BusinessInfo,
+        title: String,
+        lines: List<String>,
+        fileName: String
+    ): File {
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, fileName)
+
+        val doc = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+        val marginX = 40f
+        var pageNum = 1
+
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F766E")
+            textSize = 16f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#475569")
+            textSize = 10f
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A")
+            textSize = 13f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1E293B")
+            textSize = 10.5f
+        }
+
+        fun startPage(): Pair<PdfDocument.Page, Float> {
+            val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum++).create()
+            val page = doc.startPage(info)
+            val c: Canvas = page.canvas
+            var y = 46f
+            c.drawText(business.name, marginX, y, brandPaint)
+            y += 16f
+            c.drawText("${business.address} • ${business.phone}", marginX, y, subPaint)
+            y += 18f
+            c.drawText(title, marginX, y, titlePaint)
+            y += 18f
+            return page to y
+        }
+
+        var (page, y) = startPage()
+        for (rawLine in lines) {
+            val wrapped = wrapLine(rawLine, 82)
+            for (line in wrapped) {
+                if (y > pageHeight - 48f) {
+                    doc.finishPage(page)
+                    val next = startPage()
+                    page = next.first
+                    y = next.second
+                }
+                page.canvas.drawText(line, marginX, y, bodyPaint)
+                y += 15f
+            }
+        }
+        doc.finishPage(page)
+
+        FileOutputStream(file).use { out -> doc.writeTo(out) }
+        doc.close()
+        return file
+    }
+
+    private fun wrapLine(text: String, maxChars: Int): List<String> {
+        if (text.length <= maxChars) return listOf(text)
+        val out = mutableListOf<String>()
+        var idx = 0
+        while (idx < text.length) {
+            val end = (idx + maxChars).coerceAtMost(text.length)
+            out.add(text.substring(idx, end))
+            idx = end
+        }
+        return out
+    }
+
+    private fun sharePdfFile(context: Context, file: File, title: String) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, title))
     }
 }

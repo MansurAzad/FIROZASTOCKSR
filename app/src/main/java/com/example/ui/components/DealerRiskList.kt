@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -29,10 +31,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.BusinessInfo
 import com.example.domain.DealerRiskRow
 import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
@@ -49,10 +54,12 @@ import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
+import com.example.util.PrintAndExport
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DealerRiskSection(
+    businessInfo: BusinessInfo = BusinessInfo.DEFAULT,
     risks: List<DealerRiskRow>,
     busy: Boolean,
     onAssessRisk: () -> Unit,
@@ -63,6 +70,18 @@ fun DealerRiskSection(
     val context = LocalContext.current
     val semantic = LocalSemanticColors.current
     var pendingBlockTarget by remember { mutableStateOf<DealerRiskRow?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var visibleCount by remember(risks.size, searchQuery) { mutableIntStateOf(12) }
+
+    val filteredRisks = remember(risks, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) risks
+        else risks.filter { r ->
+            r.facts.name.lowercase().contains(q) ||
+                (r.facts.phone?.lowercase()?.contains(q) == true) ||
+                (r.facts.salesmanName?.lowercase()?.contains(q) == true)
+        }
+    }
 
     FirozaSectionCard(
         title = str(StrKey.paymentRisk),
@@ -92,8 +111,24 @@ fun DealerRiskSection(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                risks.take(12).forEach { row ->
+            if (risks.size > 6) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(str(StrKey.searchNamePhone)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("dealer_risk_search_input")
+                )
+            }
+
+            if (filteredRisks.isEmpty()) {
+                EmptyStateBanner(message = str(StrKey.noData))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    filteredRisks.take(visibleCount).forEach { row ->
                     val score = row.score
                     val (badgeColor, badgeBg) = when {
                         score == null -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceVariant
@@ -207,6 +242,28 @@ fun DealerRiskSection(
                                         Text(row.facts.phone)
                                     }
                                 }
+                                if (row.facts.totalDue > 0.01) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            PrintAndExport.shareOverdueReminder(
+                                                context = context,
+                                                lang = lang,
+                                                business = businessInfo,
+                                                retailerName = row.facts.name,
+                                                phone = row.facts.phone,
+                                                totalDue = row.facts.totalDue,
+                                                overdueAmount = row.facts.overdueAmount,
+                                                ageDays = row.facts.ageDays
+                                            )
+                                        },
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.heightIn(min = 44.dp).testTag("risk_remind_${row.facts.id}")
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(str(StrKey.shareDueReminder))
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = { pendingBlockTarget = row },
                                     shape = FirozaButtonShape,
@@ -226,6 +283,16 @@ fun DealerRiskSection(
                                     Text(if (row.facts.blocked) str(StrKey.unblockDealer) else str(StrKey.blockDealer))
                                 }
                             }
+                        }
+                    }
+                }
+                    if (visibleCount < filteredRisks.size) {
+                        OutlinedButton(
+                            onClick = { visibleCount += 15 },
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("dealer_risk_show_more_btn")
+                        ) {
+                            Text("${str(StrKey.showMore)} (${filteredRisks.size - visibleCount})")
                         }
                     }
                 }

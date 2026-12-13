@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddToHomeScreen
@@ -30,7 +33,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Widgets
@@ -46,10 +52,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,14 +67,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BusinessAuditEntity
 import com.example.data.local.DepositEntity
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.ImeiUnitEntity
+import com.example.data.local.PurchaseReturnEntity
 import com.example.data.local.RetailerPaymentEntity
 import com.example.data.local.SaleEntity
+import com.example.data.local.SalesReturnEntity
 import com.example.data.local.StockMovementEntity
 import com.example.data.local.StockReceiptEntity
 import com.example.data.local.SupplierPaymentEntity
@@ -80,6 +92,7 @@ import com.example.domain.RecordUpdateValues
 import com.example.domain.ResetMode
 import com.example.domain.RestoreOptions
 import com.example.domain.SafetySnapshotMeta
+import com.example.domain.SecuritySettings
 import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
 import com.example.i18n.StrKey
@@ -91,6 +104,7 @@ import com.example.ui.components.FirozaFieldShape
 import com.example.ui.components.FirozaFormDialog
 import com.example.ui.components.FirozaResponsivePair
 import com.example.ui.components.FirozaSectionCard
+import com.example.ui.components.OwnerPinSetupDialog
 import com.example.ui.components.RecordActionDialog
 import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
@@ -98,6 +112,7 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.R
+import com.example.util.AlertNotifier
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
 import com.example.widget.DailySummaryWidgetReceiver
@@ -130,11 +145,24 @@ fun SettingsScreen(
     supplierPayments: List<SupplierPaymentEntity>,
     stockReceipts: List<StockReceiptEntity>,
     imeis: List<ImeiUnitEntity>,
+    expenses: List<ExpenseEntity> = emptyList(),
+    salesReturns: List<SalesReturnEntity> = emptyList(),
+    purchaseReturns: List<PurchaseReturnEntity> = emptyList(),
     auditLogs: List<BusinessAuditEntity>,
+    overdueDaysThreshold: Int = 30,
+    alertsEnabled: Boolean = true,
+    securitySettings: SecuritySettings = SecuritySettings(),
     busy: Boolean,
     onSetLang: (AppLang) -> Unit,
     onSaveBusinessInfo: (BusinessInfo) -> Unit,
     onUpdatePassword: (String) -> Unit,
+    onSaveOverdueDays: (Int) -> Unit = {},
+    onToggleAlerts: (Boolean) -> Unit = {},
+    onCheckAlertsNow: () -> Unit = {},
+    onSetOwnerPin: (String, Boolean) -> Unit = { _, _ -> },
+    onSetPinLockOnLaunch: (Boolean) -> Unit = {},
+    onClearOwnerPin: () -> Unit = {},
+    onLockNow: () -> Unit = {},
     onCreateBackupSnapshot: ((BackupSummary) -> Unit) -> Unit,
     onExportSafetySnapshot: ((BackupSummary) -> Unit) -> Unit,
     onInspectBackupJson: (String) -> BackupPreviewInfo,
@@ -153,6 +181,8 @@ fun SettingsScreen(
     var bizName by remember(businessInfo) { mutableStateOf(businessInfo.name) }
     var bizAddr by remember(businessInfo) { mutableStateOf(businessInfo.address) }
     var bizPhone by remember(businessInfo) { mutableStateOf(businessInfo.phone) }
+    var overdueDaysText by remember(overdueDaysThreshold) { mutableStateOf(overdueDaysThreshold.toString()) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
 
     var pendingBackupJson by remember { mutableStateOf<String?>(null) }
     var loadedRestoreJson by remember { mutableStateOf("") }
@@ -170,8 +200,27 @@ fun SettingsScreen(
     var showRollbackConfirmDialog by remember { mutableStateOf(false) }
 
     var activeCorrTab by remember { mutableStateOf("sales") }
+    var corrQuery by remember { mutableStateOf("") }
+    var corrVisibleCount by remember { mutableIntStateOf(20) }
+    var auditQuery by remember { mutableStateOf("") }
+    var auditVisibleCount by remember { mutableIntStateOf(25) }
     var deleteDialogTarget by remember { mutableStateOf<Pair<String, Pair<String, String>>?>(null) }
     var editAmountTarget by remember { mutableStateOf<Triple<String, String, Pair<Double, String?>>?>(null) }
+    var editExpenseTarget by remember { mutableStateOf<ExpenseEntity?>(null) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onToggleAlerts(true)
+            AlertNotifier.schedulePeriodicChecks(context, true)
+            onCheckAlertsNow()
+        } else {
+            onToggleAlerts(false)
+            AlertNotifier.schedulePeriodicChecks(context, false)
+            onShowToast(if (bn) "নোটিফিকেশন অনুমতি দেওয়া হয়নি" else "Notification permission denied")
+        }
+    }
 
     val saveBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -468,6 +517,158 @@ fun SettingsScreen(
                 }
             }
 
+            // Owner-only Business Rules, Alerts & Owner Security PIN
+            if (user.isAdmin) {
+                FirozaSectionCard(title = str(StrKey.businessRules)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = overdueDaysText,
+                                onValueChange = { overdueDaysText = it.filter(Char::isDigit) },
+                                label = { Text(str(StrKey.overdueThresholdDays)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f).testTag("settings_overdue_days_input")
+                            )
+                            Button(
+                                onClick = {
+                                    val days = overdueDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 30
+                                    overdueDaysText = days.toString()
+                                    onSaveOverdueDays(days)
+                                },
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.height(52.dp).testTag("settings_save_overdue_days_btn")
+                            ) {
+                                Text(str(StrKey.save))
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text(str(StrKey.enableAlerts), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(str(StrKey.alertsAndNotifications), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Switch(
+                                checked = alertsEnabled,
+                                onCheckedChange = { wantEnable ->
+                                    if (wantEnable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlertNotifier.hasNotificationPermission(context)) {
+                                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onToggleAlerts(wantEnable)
+                                        AlertNotifier.schedulePeriodicChecks(context, wantEnable)
+                                    }
+                                },
+                                modifier = Modifier.testTag("settings_alerts_switch")
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlertNotifier.hasNotificationPermission(context)) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onCheckAlertsNow()
+                                }
+                            },
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("settings_check_alerts_btn")
+                        ) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(str(StrKey.checkAlertsNow))
+                        }
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text(str(StrKey.securityPin), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = if (securitySettings.hasPin) "PIN Active" else str(StrKey.pinLengthHint),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (securitySettings.hasPin) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { showPinSetupDialog = true },
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.testTag("settings_setup_pin_btn")
+                            ) {
+                                Text(str(StrKey.setOwnerPin))
+                            }
+                        }
+
+                        if (securitySettings.hasPin) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(str(StrKey.lockOnLaunch), style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = securitySettings.lockOnLaunch,
+                                    onCheckedChange = onSetPinLockOnLaunch,
+                                    modifier = Modifier.testTag("settings_lock_on_launch_switch")
+                                )
+                            }
+                            FirozaResponsivePair(
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    Button(
+                                        onClick = onLockNow,
+                                        shape = FirozaButtonShape,
+                                        modifier = mod.heightIn(min = 44.dp).testTag("settings_lock_now_btn")
+                                    ) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(str(StrKey.securityPin))
+                                    }
+                                },
+                                second = { mod ->
+                                    OutlinedButton(
+                                        onClick = onClearOwnerPin,
+                                        shape = FirozaButtonShape,
+                                        modifier = mod.heightIn(min = 44.dp).testTag("settings_clear_pin_btn")
+                                    ) {
+                                        Text(str(StrKey.clearPin))
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Owner-only 360° Backup, Auto-Safety Rollback, Restore, Reset, Account Corrections & Audit Log
             if (user.isAdmin) {
                 val restorePreview = remember(loadedRestoreJson) {
@@ -509,6 +710,8 @@ fun SettingsScreen(
                                     BackupCountBadge(if (bn) "ডিলার" else "Retailers", retailerCount)
                                     BackupCountBadge(if (bn) "রসিদ" else "Receipts", stockReceipts.size)
                                     BackupCountBadge(if (bn) "বিক্রি" else "Sales", sales.size)
+                                    BackupCountBadge(if (bn) "খরচ" else "Expenses", expenses.size)
+                                    BackupCountBadge(if (bn) "রিটার্ন" else "Returns", salesReturns.size + purchaseReturns.size)
                                     BackupCountBadge(if (bn) "মুভমেন্ট" else "Movements", movements.size)
                                     BackupCountBadge(
                                         if (bn) "আদায় ও জমা" else "Payments",
@@ -747,6 +950,11 @@ fun SettingsScreen(
                                             BackupCountBadge(if (bn) "ডিলার" else "Retailers", restorePreview.counts["retailers"] ?: 0)
                                             BackupCountBadge(if (bn) "রসিদ" else "Receipts", restorePreview.counts["stock_receipts"] ?: 0)
                                             BackupCountBadge(if (bn) "বিক্রি" else "Sales", restorePreview.counts["sales"] ?: 0)
+                                            BackupCountBadge(if (bn) "খরচ" else "Expenses", restorePreview.counts["expenses"] ?: 0)
+                                            BackupCountBadge(
+                                                if (bn) "রিটার্ন" else "Returns",
+                                                (restorePreview.counts["sales_returns"] ?: 0) + (restorePreview.counts["purchase_returns"] ?: 0)
+                                            )
                                             BackupCountBadge(
                                                 if (bn) "আদায়/জমা" else "Payments",
                                                 (restorePreview.counts["retailer_payments"] ?: 0) +
@@ -883,56 +1091,99 @@ fun SettingsScreen(
                                 "movements" to str(StrKey.stock),
                                 "payments" to str(StrKey.collectPayment),
                                 "receipts" to str(StrKey.receipts),
-                                "imeis" to "IMEI"
+                                "imeis" to "IMEI",
+                                "expenses" to str(StrKey.expenses)
                             ).forEach { (key, label) ->
                                 OutlinedButton(
-                                    onClick = { activeCorrTab = key },
+                                    onClick = { activeCorrTab = key; corrVisibleCount = 20 },
                                     shape = FirozaButtonShape,
                                     border = if (activeCorrTab == key) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                                 ) { Text(label) }
                             }
                         }
 
+                        OutlinedTextField(
+                            value = corrQuery,
+                            onValueChange = { corrQuery = it; corrVisibleCount = 20 },
+                            placeholder = { Text(str(StrKey.searchAuditLogs)) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            modifier = Modifier.fillMaxWidth().testTag("settings_corr_search_input")
+                        )
+
+                        val cq = corrQuery.trim().lowercase()
                         when (activeCorrTab) {
                             "sales" -> {
-                                if (sales.isEmpty()) EmptyStateBanner(str(StrKey.noData))
-                                else sales.take(15).forEach { s ->
-                                    CorrectionRow(
-                                        title = "${str(StrKey.saleInvoice)} · ${Formatters.money(s.total)}",
-                                        subtitle = "${Formatters.formatDateTime(s.createdAt)} · ${str(StrKey.paid)}: ${Formatters.money(s.paid)}",
-                                        canEdit = false,
-                                        onEdit = {},
-                                        onDelete = { deleteDialogTarget = "sales" to (s.id to Formatters.money(s.total)) }
-                                    )
+                                val list = sales.filter { s ->
+                                    cq.isEmpty() || s.id.lowercase().contains(cq) || s.total.toString().contains(cq) || Formatters.formatDateTime(s.createdAt).lowercase().contains(cq)
+                                }
+                                if (list.isEmpty()) EmptyStateBanner(str(StrKey.noData))
+                                else {
+                                    list.take(corrVisibleCount).forEach { s ->
+                                        CorrectionRow(
+                                            title = "${str(StrKey.saleInvoice)} · ${Formatters.money(s.total)}",
+                                            subtitle = "${Formatters.formatDateTime(s.createdAt)} · ${str(StrKey.paid)}: ${Formatters.money(s.paid)}",
+                                            canEdit = false,
+                                            onEdit = {},
+                                            onDelete = { deleteDialogTarget = "sales" to (s.id to Formatters.money(s.total)) }
+                                        )
+                                    }
+                                    if (list.size > corrVisibleCount) {
+                                        OutlinedButton(
+                                            onClick = { corrVisibleCount += 20 },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("${str(StrKey.showMore)} (${list.size - corrVisibleCount})") }
+                                    }
                                 }
                             }
                             "movements" -> {
-                                val nonSale = movements.filter { it.kind != "sale" }
+                                val nonSale = movements.filter { m ->
+                                    m.kind != "sale" && (cq.isEmpty() || m.kind.lowercase().contains(cq) || (m.imei?.lowercase()?.contains(cq) == true))
+                                }
                                 if (nonSale.isEmpty()) EmptyStateBanner(str(StrKey.noData))
-                                else nonSale.take(15).forEach { m ->
-                                    CorrectionRow(
-                                        title = "${m.kind.uppercase()} x ${m.qty}${m.imei?.let { " ($it)" } ?: ""}",
-                                        subtitle = Formatters.formatDateTime(m.createdAt),
-                                        canEdit = false,
-                                        onEdit = {},
-                                        onDelete = { deleteDialogTarget = "stock_movements" to (m.id to "${m.kind} x ${m.qty}") }
-                                    )
+                                else {
+                                    nonSale.take(corrVisibleCount).forEach { m ->
+                                        CorrectionRow(
+                                            title = "${m.kind.uppercase()} x ${m.qty}${m.imei?.let { " ($it)" } ?: ""}",
+                                            subtitle = Formatters.formatDateTime(m.createdAt),
+                                            canEdit = false,
+                                            onEdit = {},
+                                            onDelete = { deleteDialogTarget = "stock_movements" to (m.id to "${m.kind} x ${m.qty}") }
+                                        )
+                                    }
+                                    if (nonSale.size > corrVisibleCount) {
+                                        OutlinedButton(
+                                            onClick = { corrVisibleCount += 20 },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("${str(StrKey.showMore)} (${nonSale.size - corrVisibleCount})") }
+                                    }
                                 }
                             }
                             "payments" -> {
-                                if (retailerPayments.isEmpty() && deposits.isEmpty() && supplierPayments.isEmpty()) {
+                                val rpFiltered = retailerPayments.filter { cq.isEmpty() || it.amount.toString().contains(cq) || (it.note?.lowercase()?.contains(cq) == true) }
+                                val depFiltered = deposits.filter { cq.isEmpty() || it.amount.toString().contains(cq) || (it.note?.lowercase()?.contains(cq) == true) }
+                                val spFiltered = supplierPayments.filter { cq.isEmpty() || it.supplier.lowercase().contains(cq) || it.amount.toString().contains(cq) || (it.note?.lowercase()?.contains(cq) == true) }
+                                val combinedCount = rpFiltered.size + depFiltered.size + spFiltered.size
+                                if (combinedCount == 0) {
                                     EmptyStateBanner(str(StrKey.noData))
                                 } else {
-                                    retailerPayments.take(10).forEach { p ->
+                                    var remaining = corrVisibleCount
+                                    for (p in rpFiltered) {
+                                        if (remaining-- <= 0) break
                                         CorrectionRow(
                                             title = "${str(StrKey.collectPayment)} · ${Formatters.money(p.amount)}",
-                                            subtitle = Formatters.formatDateTime(p.createdAt),
+                                            subtitle = Formatters.formatDateTime(p.createdAt) + (p.note?.let { " · $it" } ?: ""),
                                             canEdit = true,
                                             onEdit = { editAmountTarget = Triple("retailer_payments", p.id, p.amount to p.note) },
                                             onDelete = { deleteDialogTarget = "retailer_payments" to (p.id to Formatters.money(p.amount)) }
                                         )
                                     }
-                                    deposits.take(10).forEach { d ->
+                                    for (d in depFiltered) {
+                                        if (remaining-- <= 0) break
                                         CorrectionRow(
                                             title = "${str(StrKey.deposit)} · ${Formatters.money(d.amount)}",
                                             subtitle = Formatters.formatDateTime(d.createdAt) + (d.note?.let { " · $it" } ?: ""),
@@ -941,7 +1192,8 @@ fun SettingsScreen(
                                             onDelete = { deleteDialogTarget = "deposits" to (d.id to Formatters.money(d.amount)) }
                                         )
                                     }
-                                    supplierPayments.take(10).forEach { sp ->
+                                    for (sp in spFiltered) {
+                                        if (remaining-- <= 0) break
                                         CorrectionRow(
                                             title = "${str(StrKey.paySupplier)} (${sp.supplier}) · ${Formatters.money(sp.amount)}",
                                             subtitle = Formatters.formatDateTime(sp.createdAt) + (sp.note?.let { " · $it" } ?: ""),
@@ -950,32 +1202,86 @@ fun SettingsScreen(
                                             onDelete = { deleteDialogTarget = "supplier_payments" to (sp.id to "${sp.supplier} · ${Formatters.money(sp.amount)}") }
                                         )
                                     }
+                                    if (combinedCount > corrVisibleCount) {
+                                        OutlinedButton(
+                                            onClick = { corrVisibleCount += 20 },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("${str(StrKey.showMore)} (${combinedCount - corrVisibleCount})") }
+                                    }
                                 }
                             }
                             "receipts" -> {
-                                val unusedReceipts = stockReceipts.filter { it.quantityRemaining == it.quantityReceived }
+                                val unusedReceipts = stockReceipts.filter {
+                                    it.quantityRemaining == it.quantityReceived &&
+                                        (cq.isEmpty() || it.supplier.lowercase().contains(cq) || (it.purchaseReference?.lowercase()?.contains(cq) == true))
+                                }
                                 if (unusedReceipts.isEmpty()) EmptyStateBanner(str(StrKey.noReceipts))
-                                else unusedReceipts.take(15).forEach { r ->
-                                    CorrectionRow(
-                                        title = "${r.supplier} · ${r.receivedOn} (x${r.quantityReceived})",
-                                        subtitle = "${str(StrKey.unitCost)}: ${Formatters.money(r.unitCost)}" + (r.purchaseReference?.let { " · $it" } ?: ""),
-                                        canEdit = false,
-                                        onEdit = {},
-                                        onDelete = { deleteDialogTarget = "stock_receipts" to (r.id to "${r.supplier} · ${r.receivedOn}") }
-                                    )
+                                else {
+                                    unusedReceipts.take(corrVisibleCount).forEach { r ->
+                                        CorrectionRow(
+                                            title = "${r.supplier} · ${r.receivedOn} (x${r.quantityReceived})",
+                                            subtitle = "${str(StrKey.unitCost)}: ${Formatters.money(r.unitCost)}" + (r.purchaseReference?.let { " · $it" } ?: ""),
+                                            canEdit = false,
+                                            onEdit = {},
+                                            onDelete = { deleteDialogTarget = "stock_receipts" to (r.id to "${r.supplier} · ${r.receivedOn}") }
+                                        )
+                                    }
+                                    if (unusedReceipts.size > corrVisibleCount) {
+                                        OutlinedButton(
+                                            onClick = { corrVisibleCount += 20 },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("${str(StrKey.showMore)} (${unusedReceipts.size - corrVisibleCount})") }
+                                    }
                                 }
                             }
                             "imeis" -> {
-                                val inStockImeis = imeis.filter { it.status == "in_stock" }
+                                val inStockImeis = imeis.filter {
+                                    it.status == "in_stock" && (cq.isEmpty() || it.imei.lowercase().contains(cq))
+                                }
                                 if (inStockImeis.isEmpty()) EmptyStateBanner(str(StrKey.noData))
-                                else inStockImeis.take(20).forEach { u ->
-                                    CorrectionRow(
-                                        title = u.imei,
-                                        subtitle = "${u.status} · ${Formatters.formatDate(u.createdAt)}",
-                                        canEdit = false,
-                                        onEdit = {},
-                                        onDelete = { deleteDialogTarget = "imei_units" to (u.id to u.imei) }
-                                    )
+                                else {
+                                    inStockImeis.take(corrVisibleCount).forEach { u ->
+                                        CorrectionRow(
+                                            title = u.imei,
+                                            subtitle = "${u.status} · ${Formatters.formatDate(u.createdAt)}",
+                                            canEdit = false,
+                                            onEdit = {},
+                                            onDelete = { deleteDialogTarget = "imei_units" to (u.id to u.imei) }
+                                        )
+                                    }
+                                    if (inStockImeis.size > corrVisibleCount) {
+                                        OutlinedButton(
+                                            onClick = { corrVisibleCount += 20 },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("${str(StrKey.showMore)} (${inStockImeis.size - corrVisibleCount})") }
+                                    }
+                                }
+                            }
+                            "expenses" -> {
+                                val filteredExp = expenses.filter {
+                                    cq.isEmpty() || it.title.lowercase().contains(cq) || it.category.lowercase().contains(cq) || (it.note?.lowercase()?.contains(cq) == true)
+                                }
+                                if (filteredExp.isEmpty()) EmptyStateBanner(str(StrKey.noData))
+                                else {
+                                    filteredExp.take(corrVisibleCount).forEach { exp ->
+                                        CorrectionRow(
+                                            title = "${exp.title} (${exp.category}) · ${Formatters.money(exp.amount)}",
+                                            subtitle = "${exp.spentOn}${exp.note?.let { " · $it" } ?: ""}",
+                                            canEdit = true,
+                                            onEdit = { editExpenseTarget = exp },
+                                            onDelete = { deleteDialogTarget = "expenses" to (exp.id to "${exp.title} (${Formatters.money(exp.amount)})") }
+                                        )
+                                    }
+                                    if (filteredExp.size > corrVisibleCount) {
+                                        OutlinedButton(
+                                            onClick = { corrVisibleCount += 20 },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("${str(StrKey.showMore)} (${filteredExp.size - corrVisibleCount})") }
+                                    }
                                 }
                             }
                         }
@@ -984,11 +1290,29 @@ fun SettingsScreen(
 
                 // Audit Log
                 FirozaSectionCard(title = str(StrKey.auditLog)) {
-                    if (auditLogs.isEmpty()) {
-                        EmptyStateBanner(str(StrKey.noData))
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            auditLogs.take(20).forEachIndexed { idx, a ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = auditQuery,
+                            onValueChange = { auditQuery = it; auditVisibleCount = 25 },
+                            placeholder = { Text(str(StrKey.searchAuditLogs)) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            modifier = Modifier.fillMaxWidth().testTag("settings_audit_search_input")
+                        )
+                        val aq = auditQuery.trim().lowercase()
+                        val filteredAudits = auditLogs.filter { a ->
+                            aq.isEmpty() ||
+                                a.action.lowercase().contains(aq) ||
+                                (a.entity?.lowercase()?.contains(aq) == true) ||
+                                (a.reason?.lowercase()?.contains(aq) == true) ||
+                                (a.afterData?.lowercase()?.contains(aq) == true)
+                        }
+                        if (filteredAudits.isEmpty()) {
+                            EmptyStateBanner(str(StrKey.noData))
+                        } else {
+                            filteredAudits.take(auditVisibleCount).forEachIndexed { idx, a ->
                                 if (idx > 0) HorizontalDivider()
                                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                                     Text("${a.action.uppercase()} ${a.entity ?: ""}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
@@ -1002,6 +1326,15 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            if (filteredAudits.size > auditVisibleCount) {
+                                OutlinedButton(
+                                    onClick = { auditVisibleCount += 25 },
+                                    shape = FirozaButtonShape,
+                                    modifier = Modifier.fillMaxWidth().testTag("settings_audit_show_more")
+                                ) {
+                                    Text("${str(StrKey.showMore)} (${filteredAudits.size - auditVisibleCount})")
+                                }
+                            }
                         }
                     }
                 }
@@ -1009,6 +1342,42 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    if (showPinSetupDialog) {
+        OwnerPinSetupDialog(
+            hasExistingPin = securitySettings.hasPin,
+            initialLockOnLaunch = securitySettings.lockOnLaunch,
+            onDismiss = { showPinSetupDialog = false },
+            onSavePin = { pin, lockLaunch ->
+                onSetOwnerPin(pin, lockLaunch)
+                showPinSetupDialog = false
+            },
+            onClearPin = {
+                onClearOwnerPin()
+                showPinSetupDialog = false
+            }
+        )
+    }
+
+    editExpenseTarget?.let { exp ->
+        RecordActionDialog(
+            isDelete = false,
+            editKind = RecordEditKind.EXPENSE,
+            initialTitle = exp.title,
+            initialField1 = exp.title,
+            initialField2 = Formatters.moneyInput(exp.amount),
+            initialField3 = exp.note ?: "",
+            initialExtra1 = exp.category,
+            initialExtra2 = exp.spentOn,
+            initialSalesmanId = exp.salesmanId ?: "",
+            onDismiss = { editExpenseTarget = null },
+            onConfirmEdit = { values, reason ->
+                onManageRecord("expenses", exp.id, "update", values, reason)
+                editExpenseTarget = null
+            },
+            onConfirmDelete = {}
+        )
     }
 
     deleteDialogTarget?.let { (table, idTitle) ->

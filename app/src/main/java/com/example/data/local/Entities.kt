@@ -20,6 +20,8 @@ data class UserEntity(
     val permReturns: Boolean = true,
     val permRetailerManage: Boolean = true,
     val permCollectPayment: Boolean = true,
+    val monthlyTarget: Double = 0.0,
+    val commissionRate: Double = 0.0,
     val createdAt: Long
 )
 
@@ -69,9 +71,11 @@ data class ImeiUnitEntity(
     val imei: String,
     val productId: String,
     val receiptId: String?,
-    val status: String, // "in_stock" | "with_salesman" | "sold" | "damaged"
+    val status: String, // "in_stock" | "with_salesman" | "sold" | "damaged" | "returned_supplier"
     val salesmanId: String?,
     val retailerId: String?,
+    val warrantyMonths: Int = 12,
+    val soldAt: Long? = null,
     val createdAt: Long
 )
 
@@ -85,6 +89,7 @@ data class RetailerEntity(
     val phone: String?,
     val address: String?,
     val salesmanId: String,
+    val creditLimit: Double = 0.0,
     val createdAt: Long
 )
 
@@ -96,6 +101,9 @@ data class SaleEntity(
     @PrimaryKey val id: String,
     val salesmanId: String,
     val retailerId: String,
+    val subtotal: Double = 0.0,
+    val discount: Double = 0.0,
+    val deliveryCharge: Double = 0.0,
     val total: Double,
     val paid: Double,
     val createdAt: Long
@@ -204,5 +212,58 @@ data class BusinessExportEntity(
     @PrimaryKey val id: String,
     val actor: String,
     val snapshotJson: String,
+    val createdAt: Long
+)
+
+@Entity(
+    tableName = "expenses",
+    indices = [Index(value = ["spentOn"]), Index(value = ["salesmanId"])]
+)
+data class ExpenseEntity(
+    @PrimaryKey val id: String,
+    val category: String,
+    val title: String,
+    val amount: Double,
+    val salesmanId: String?,
+    val spentOn: String,
+    val note: String?,
+    val createdBy: String?,
+    val createdAt: Long
+)
+
+@Entity(
+    tableName = "sales_returns",
+    indices = [Index(value = ["saleId"]), Index(value = ["retailerId"])]
+)
+data class SalesReturnEntity(
+    @PrimaryKey val id: String,
+    val saleId: String,
+    val retailerId: String,
+    val salesmanId: String,
+    val productId: String,
+    val imei: String?,
+    val qty: Int,
+    val refundAmount: Double,
+    val resolution: String, // "refund_stock" | "damaged_rma" | "replaced"
+    val replacementImei: String?,
+    val note: String?,
+    val createdBy: String,
+    val createdAt: Long
+)
+
+@Entity(
+    tableName = "purchase_returns",
+    indices = [Index(value = ["supplier"]), Index(value = ["productId"])]
+)
+data class PurchaseReturnEntity(
+    @PrimaryKey val id: String,
+    val supplier: String,
+    val productId: String,
+    val receiptId: String?,
+    val imei: String?,
+    val qty: Int,
+    val creditAmount: Double,
+    val note: String?,
+    val createdBy: String,
     val createdAt: Long
 )

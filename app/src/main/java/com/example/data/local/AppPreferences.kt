@@ -1,13 +1,16 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.BusinessInfo
 import com.example.domain.LastBackupMeta
 import com.example.domain.SafetySnapshotMeta
+import com.example.domain.SecuritySettings
 import com.example.i18n.AppLang
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -27,6 +30,10 @@ class AppPreferences(private val context: Context) {
         val SAFETY_EXPORT_ID = stringPreferencesKey("safety_export_id")
         val SAFETY_EXPORT_AT = longPreferencesKey("safety_export_at")
         val SAFETY_EXPORT_TAG = stringPreferencesKey("safety_export_tag")
+        val OVERDUE_DAYS = intPreferencesKey("overdue_days_threshold")
+        val OWNER_PIN_HASH = stringPreferencesKey("owner_pin_hash")
+        val PIN_LOCK_ON_LAUNCH = booleanPreferencesKey("pin_lock_on_launch")
+        val ALERTS_ENABLED = booleanPreferencesKey("alerts_enabled")
     }
 
     val langFlow: Flow<AppLang> = context.dataStore.data.map { prefs ->
@@ -42,6 +49,23 @@ class AppPreferences(private val context: Context) {
         val address = prefs[Keys.BIZ_ADDRESS].orEmpty().ifBlank { BusinessInfo.DEFAULT.address }
         val phone = prefs[Keys.BIZ_PHONE].orEmpty().ifBlank { BusinessInfo.DEFAULT.phone }
         BusinessInfo(name = name, address = address, phone = phone)
+    }
+
+    val overdueDaysFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[Keys.OVERDUE_DAYS] ?: 30).coerceIn(1, 365)
+    }
+
+    val alertsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ALERTS_ENABLED] ?: true
+    }
+
+    val securitySettingsFlow: Flow<SecuritySettings> = context.dataStore.data.map { prefs ->
+        val hash = prefs[Keys.OWNER_PIN_HASH].orEmpty().ifBlank { null }
+        SecuritySettings(
+            hasPin = hash != null,
+            pinHash = hash,
+            lockOnLaunch = hash != null && (prefs[Keys.PIN_LOCK_ON_LAUNCH] ?: false)
+        )
     }
 
     val lastBackupMetaFlow: Flow<LastBackupMeta?> = context.dataStore.data.map { prefs ->
@@ -78,6 +102,26 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.BIZ_NAME] = info.name.trim()
             prefs[Keys.BIZ_ADDRESS] = info.address.trim()
             prefs[Keys.BIZ_PHONE] = info.phone.trim()
+        }
+    }
+
+    suspend fun setOverdueDaysThreshold(days: Int) {
+        context.dataStore.edit { it[Keys.OVERDUE_DAYS] = days.coerceIn(1, 365) }
+    }
+
+    suspend fun setAlertsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun savePinSettings(pinHash: String?, lockOnLaunch: Boolean) {
+        context.dataStore.edit { prefs ->
+            if (pinHash.isNullOrBlank()) {
+                prefs.remove(Keys.OWNER_PIN_HASH)
+                prefs[Keys.PIN_LOCK_ON_LAUNCH] = false
+            } else {
+                prefs[Keys.OWNER_PIN_HASH] = pinHash
+                prefs[Keys.PIN_LOCK_ON_LAUNCH] = lockOnLaunch
+            }
         }
     }
 

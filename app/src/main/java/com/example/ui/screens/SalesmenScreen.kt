@@ -70,6 +70,7 @@ import com.example.ui.components.SalesmanSummaryView
 import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
+import com.example.util.Formatters
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -230,6 +231,17 @@ fun SalesmenScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (s.monthlyTarget > 0.0 || s.commissionRate > 0.0) {
+                                    Text(
+                                        buildString {
+                                            if (s.monthlyTarget > 0.0) append("${str(StrKey.monthlyTarget)}: ${Formatters.money(s.monthlyTarget)}")
+                                            if (s.monthlyTarget > 0.0 && s.commissionRate > 0.0) append(" • ")
+                                            if (s.commissionRate > 0.0) append("${str(StrKey.commissionRate)}: ${s.commissionRate}%")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                             StatusPill(
                                 text = if (s.active) str(StrKey.active) else str(StrKey.inactive),
@@ -306,6 +318,8 @@ fun SalesmenScreen(
             initialTitle = s.fullName,
             initialField1 = s.fullName,
             initialField2 = s.phone ?: "",
+            initialExtra1 = if (s.monthlyTarget > 0.0) Formatters.moneyInput(s.monthlyTarget) else "",
+            initialExtra2 = if (s.commissionRate > 0.0) Formatters.moneyInput(s.commissionRate) else "",
             onDismiss = { editTarget = null },
             onConfirmEdit = { values, reason ->
                 onManageRecord("profiles", s.id, "update", values, reason)

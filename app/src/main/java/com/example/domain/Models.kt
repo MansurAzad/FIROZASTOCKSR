@@ -86,6 +86,7 @@ data class LowStockProduct(
 data class DashboardInsights(
     val overdue: List<OverdueRetailer>,
     val overdueTotal: Double,
+    val overdueDaysThreshold: Int = 30,
     val lowStock: List<LowStockProduct>,
     val warehouseQty: Int?,
     val warehouseValue: Double?,
@@ -102,6 +103,9 @@ data class DashboardInsights(
     val heldValue: Double,
     val heldUnknownCostQty: Int,
     val knownGrossProfit: Double,
+    val totalExpenses: Double = 0.0,
+    val monthExpenses: Double = 0.0,
+    val netProfit: Double = knownGrossProfit,
     val unknownCostSoldQty: Int,
     val returnedQty: Int,
     val damagedQty: Int,
@@ -133,6 +137,10 @@ data class SalesmanSummaryData(
     val products: List<SalesmanProductHolding>,
     val handImeis: List<HandImei>,
     val salesTotal: Double,
+    val monthSales: Double = 0.0,
+    val monthlyTarget: Double = 0.0,
+    val commissionRate: Double = 0.0,
+    val estimatedCommission: Double = 0.0,
     val salesPaid: Double,
     val collected: Double,
     val cashInHand: Double,
@@ -170,6 +178,15 @@ data class NewProductDraft(
     val lowStockThreshold: Int = 0
 )
 
+data class BatchPurchaseLine(
+    val productId: String,
+    val productName: String,
+    val isSmartphone: Boolean,
+    val imeis: List<String>,
+    val qty: Int,
+    val unitCost: Double
+)
+
 data class CartLine(
     val productId: String,
     val name: String,
@@ -187,6 +204,28 @@ data class ImeiCheckResult(
     val sellingPrice: Double = 0.0
 )
 
+data class ImeiLifecycleReport(
+    val imei: String,
+    val productId: String,
+    val productName: String,
+    val productModel: String?,
+    val sellingPrice: Double,
+    val unitCost: Double?,
+    val status: String,
+    val supplier: String?,
+    val purchaseReference: String?,
+    val receivedOn: String?,
+    val salesmanId: String?,
+    val salesmanName: String?,
+    val retailerId: String?,
+    val retailerName: String?,
+    val saleId: String?,
+    val soldAt: Long?,
+    val warrantyMonths: Int,
+    val warrantyExpiresAt: Long?,
+    val returnNotes: List<String>
+)
+
 data class RetailerBalanceRow(
     val id: String,
     val name: String,
@@ -195,13 +234,15 @@ data class RetailerBalanceRow(
     val salesmanId: String,
     val salesTotal: Double,
     val paidTotal: Double,
+    val returnsTotal: Double = 0.0,
     val due: Double,
+    val creditLimit: Double = 0.0,
     val blocked: Boolean
 )
 
 data class RetailerLedgerEntry(
     val id: String,
-    val entryType: String, // "sale" | "payment"
+    val entryType: String, // "sale" | "payment" | "return"
     val createdAt: Long,
     val total: Double?,
     val paid: Double?,
@@ -210,9 +251,30 @@ data class RetailerLedgerEntry(
 )
 
 data class ReceiptItemLine(
+    val productId: String = "",
     val name: String,
     val qty: Int,
     val unitPrice: Double,
+    val imeis: List<String>,
+    val isSmartphone: Boolean = imeis.isNotEmpty()
+)
+
+data class SaleHistoryRow(
+    val id: String,
+    val createdAt: Long,
+    val retailerId: String,
+    val retailerName: String,
+    val retailerPhone: String?,
+    val salesmanId: String,
+    val salesmanName: String,
+    val subtotal: Double,
+    val discount: Double,
+    val deliveryCharge: Double,
+    val total: Double,
+    val paid: Double,
+    val due: Double,
+    val returnedAmount: Double,
+    val itemCount: Int,
     val imeis: List<String>
 )
 
@@ -220,6 +282,7 @@ data class SupplierBalanceRow(
     val supplier: String,
     val purchaseTotal: Double,
     val paidTotal: Double,
+    val returnedTotal: Double = 0.0,
     val due: Double,
     val periodPurchases: Double,
     val periodPaid: Double,
@@ -229,7 +292,7 @@ data class SupplierBalanceRow(
 
 data class SupplierLedgerEntry(
     val id: String,
-    val entryType: String, // "receipt" | "payment"
+    val entryType: String, // "receipt" | "payment" | "return"
     val createdAt: Long,
     val supplier: String,
     val reference: String?,
@@ -291,6 +354,12 @@ data class SafetySnapshotMeta(
     val reasonTag: String
 )
 
+data class SecuritySettings(
+    val hasPin: Boolean = false,
+    val pinHash: String? = null,
+    val lockOnLaunch: Boolean = false
+)
+
 data class BackupPreviewInfo(
     val valid: Boolean,
     val version: Int,
@@ -319,7 +388,26 @@ enum class ResetMode {
 
 sealed interface RecordUpdateValues {
     data class ProductValues(val name: String, val model: String?, val sellingPrice: Double) : RecordUpdateValues
-    data class RetailerValues(val name: String, val phone: String?, val address: String?) : RecordUpdateValues
-    data class ProfileValues(val fullName: String, val phone: String?) : RecordUpdateValues
+    data class RetailerValues(
+        val name: String,
+        val phone: String?,
+        val address: String?,
+        val salesmanId: String? = null,
+        val creditLimit: Double? = null
+    ) : RecordUpdateValues
+    data class ProfileValues(
+        val fullName: String,
+        val phone: String?,
+        val monthlyTarget: Double? = null,
+        val commissionRate: Double? = null
+    ) : RecordUpdateValues
     data class AmountNoteValues(val amount: Double, val note: String?) : RecordUpdateValues
+    data class ExpenseValues(
+        val category: String,
+        val title: String,
+        val amount: Double,
+        val salesmanId: String?,
+        val spentOn: String,
+        val note: String?
+    ) : RecordUpdateValues
 }

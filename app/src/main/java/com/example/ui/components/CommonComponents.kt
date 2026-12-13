@@ -27,10 +27,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.UserEntity
 import com.example.domain.BusinessInfo
 import com.example.domain.RecordUpdateValues
 import com.example.i18n.StrKey
@@ -478,7 +481,7 @@ fun RecordActionsInline(
 }
 
 enum class RecordEditKind {
-    PRODUCT, RETAILER, PROFILE, AMOUNT_NOTE
+    PRODUCT, RETAILER, PROFILE, AMOUNT_NOTE, EXPENSE
 }
 
 @Composable
@@ -489,6 +492,10 @@ fun RecordActionDialog(
     initialField1: String = "",
     initialField2: String = "",
     initialField3: String = "",
+    initialExtra1: String = "",
+    initialExtra2: String = "",
+    initialSalesmanId: String = "",
+    salesmen: List<UserEntity> = emptyList(),
     onDismiss: () -> Unit,
     onConfirmEdit: (RecordUpdateValues, String) -> Unit,
     onConfirmDelete: (String) -> Unit
@@ -496,6 +503,9 @@ fun RecordActionDialog(
     var field1 by remember { mutableStateOf(initialField1) }
     var field2 by remember { mutableStateOf(initialField2) }
     var field3 by remember { mutableStateOf(initialField3) }
+    var extra1 by remember { mutableStateOf(initialExtra1) }
+    var extra2 by remember { mutableStateOf(initialExtra2) }
+    var selectedSalesmanId by remember { mutableStateOf(initialSalesmanId) }
 
     var prodBrand by remember {
         mutableStateOf(
@@ -564,16 +574,30 @@ fun RecordActionDialog(
                                 } else RecordUpdateValues.ProductValues(composedName, composedModel, price)
                             }
                             RecordEditKind.RETAILER -> {
+                                val creditLim = extra1.trim().toDoubleOrNull()?.coerceAtLeast(0.0)
                                 if (field1.isBlank()) {
                                     localError = "Name required"
                                     null
-                                } else RecordUpdateValues.RetailerValues(field1, field2.ifBlank { null }, field3.ifBlank { null })
+                                } else RecordUpdateValues.RetailerValues(
+                                    name = field1,
+                                    phone = field2.ifBlank { null },
+                                    address = field3.ifBlank { null },
+                                    salesmanId = selectedSalesmanId.ifBlank { null },
+                                    creditLimit = creditLim
+                                )
                             }
                             RecordEditKind.PROFILE -> {
+                                val targetAmt = extra1.trim().toDoubleOrNull()?.coerceAtLeast(0.0)
+                                val commPct = extra2.trim().toDoubleOrNull()?.coerceIn(0.0, 100.0)
                                 if (field1.isBlank()) {
                                     localError = "Full name required"
                                     null
-                                } else RecordUpdateValues.ProfileValues(field1, field2.ifBlank { null })
+                                } else RecordUpdateValues.ProfileValues(
+                                    fullName = field1,
+                                    phone = field2.ifBlank { null },
+                                    monthlyTarget = targetAmt,
+                                    commissionRate = commPct
+                                )
                             }
                             RecordEditKind.AMOUNT_NOTE -> {
                                 val amt = field1.toDoubleOrNull()
@@ -581,6 +605,20 @@ fun RecordActionDialog(
                                     localError = "Positive amount required"
                                     null
                                 } else RecordUpdateValues.AmountNoteValues(amt, field2.ifBlank { null })
+                            }
+                            RecordEditKind.EXPENSE -> {
+                                val amt = field2.toDoubleOrNull()
+                                if (field1.isBlank() || amt == null || amt <= 0) {
+                                    localError = "Title and positive amount required"
+                                    null
+                                } else RecordUpdateValues.ExpenseValues(
+                                    category = extra1.ifBlank { "other" },
+                                    title = field1.trim(),
+                                    amount = amt,
+                                    salesmanId = selectedSalesmanId.ifBlank { null },
+                                    spentOn = extra2.trim(),
+                                    note = field3.ifBlank { null }
+                                )
                             }
                             null -> null
                         }
@@ -696,6 +734,31 @@ fun RecordActionDialog(
                         colors = firozaFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (salesmen.isNotEmpty()) {
+                        val selectedSm = salesmen.find { it.id == selectedSalesmanId }
+                        FirozaEntityDropdown(
+                            label = str(StrKey.reassignSalesman),
+                            selectedText = selectedSm?.fullName ?: "",
+                            items = salesmen,
+                            itemLabel = { it.fullName },
+                            itemSubLabel = { it.phone },
+                            isSelected = { it.id == selectedSalesmanId },
+                            leadingIcon = Icons.Default.Person,
+                            onSelect = { selectedSalesmanId = it.id },
+                            modifier = Modifier.fillMaxWidth().testTag("retailer_edit_salesman_dropdown")
+                        )
+                    }
+                    OutlinedTextField(
+                        value = extra1,
+                        onValueChange = { extra1 = it },
+                        label = { Text(str(StrKey.creditLimit)) },
+                        supportingText = { Text(str(StrKey.creditLimitHint)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().testTag("retailer_edit_credit_limit_input")
+                    )
                 }
                 RecordEditKind.PROFILE -> {
                     OutlinedTextField(
@@ -717,6 +780,34 @@ fun RecordActionDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 280.dp,
+                        spacing = 8.dp,
+                        first = { mod ->
+                            OutlinedTextField(
+                                value = extra1,
+                                onValueChange = { extra1 = it },
+                                label = { Text(str(StrKey.monthlyTarget)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = mod.testTag("profile_edit_target_input")
+                            )
+                        },
+                        second = { mod ->
+                            OutlinedTextField(
+                                value = extra2,
+                                onValueChange = { extra2 = it },
+                                label = { Text(str(StrKey.commissionRate)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = mod.testTag("profile_edit_commission_input")
+                            )
+                        }
+                    )
                 }
                 RecordEditKind.AMOUNT_NOTE -> {
                     OutlinedTextField(
@@ -732,6 +823,60 @@ fun RecordActionDialog(
                     OutlinedTextField(
                         value = field2,
                         onValueChange = { field2 = it },
+                        label = { Text(str(StrKey.note)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                RecordEditKind.EXPENSE -> {
+                    val cats = listOf("rent", "salary", "transport", "utility", "marketing", "other")
+                    FirozaComboDropdown(
+                        value = extra1,
+                        onValueChange = { extra1 = it },
+                        label = str(StrKey.expenseCategory),
+                        options = cats,
+                        leadingIcon = Icons.Default.Category,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = field1,
+                        onValueChange = { field1 = it },
+                        label = { Text(str(StrKey.expenseTitle)) },
+                        singleLine = true,
+                        shape = FirozaFieldShape,
+                        colors = firozaFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 280.dp,
+                        spacing = 8.dp,
+                        first = { mod ->
+                            OutlinedTextField(
+                                value = field2,
+                                onValueChange = { field2 = it },
+                                label = { Text(str(StrKey.amount)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = mod
+                            )
+                        },
+                        second = { mod ->
+                            DateInputField(
+                                value = extra2,
+                                onValueChange = { extra2 = it },
+                                label = str(StrKey.date),
+                                allowClear = false,
+                                modifier = mod
+                            )
+                        }
+                    )
+                    OutlinedTextField(
+                        value = field3,
+                        onValueChange = { field3 = it },
                         label = { Text(str(StrKey.note)) },
                         singleLine = true,
                         shape = FirozaFieldShape,

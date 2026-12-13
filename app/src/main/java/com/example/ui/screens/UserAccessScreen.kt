@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -39,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BusinessAuditEntity
 import com.example.data.local.UserEntity
@@ -59,6 +64,7 @@ import com.example.ui.components.FirozaButtonShape
 import com.example.ui.components.FirozaCardShape
 import com.example.ui.components.FirozaFieldShape
 import com.example.ui.components.FirozaFormDialog
+import com.example.ui.components.FirozaResponsivePair
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.StatCard
 import com.example.ui.components.StatusPill
@@ -79,12 +85,20 @@ fun UserAccessScreen(
         active: Boolean,
         permissions: ActionPermissions,
         reason: String
-    ) -> Unit
+    ) -> Unit,
+    onResetUserPassword: (
+        targetUserId: String,
+        newPassword: String,
+        reason: String
+    ) -> Unit = { _, _, _ -> }
 ) {
     val semantic = LocalSemanticColors.current
     var search by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("all") } // "all" | "admin" | "salesman" | "inactive"
     var editTarget by remember { mutableStateOf<UserEntity?>(null) }
+    var resetTarget by remember { mutableStateOf<UserEntity?>(null) }
+    var historyQuery by remember { mutableStateOf("") }
+    var historyVisibleCount by remember(accessHistory.size, historyQuery) { mutableIntStateOf(15) }
 
     val filtered = remember(users, search, filterMode) {
         val q = search.trim().lowercase()
@@ -226,16 +240,34 @@ fun UserAccessScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
-                                OutlinedButton(
-                                    onClick = { editTarget = u },
-                                    enabled = !busy,
-                                    shape = FirozaButtonShape,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("manage_access_btn_${u.id}")
-                                ) {
-                                    Icon(Icons.Default.ManageAccounts, contentDescription = null)
-                                    Spacer(Modifier.padding(start = 6.dp))
-                                    Text(str(StrKey.manageAccess))
-                                }
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 280.dp,
+                                    spacing = 8.dp,
+                                    first = { mod ->
+                                        OutlinedButton(
+                                            onClick = { editTarget = u },
+                                            enabled = !busy,
+                                            shape = FirozaButtonShape,
+                                            modifier = mod.heightIn(min = 46.dp).testTag("manage_access_btn_${u.id}")
+                                        ) {
+                                            Icon(Icons.Default.ManageAccounts, contentDescription = null)
+                                            Spacer(Modifier.padding(start = 6.dp))
+                                            Text(str(StrKey.manageAccess))
+                                        }
+                                    },
+                                    second = { mod ->
+                                        OutlinedButton(
+                                            onClick = { resetTarget = u },
+                                            enabled = !busy,
+                                            shape = FirozaButtonShape,
+                                            modifier = mod.heightIn(min = 46.dp).testTag("reset_pwd_btn_${u.id}")
+                                        ) {
+                                            Icon(Icons.Default.LockReset, contentDescription = null)
+                                            Spacer(Modifier.padding(start = 6.dp))
+                                            Text(str(StrKey.resetPassword))
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
@@ -246,20 +278,54 @@ fun UserAccessScreen(
                 if (accessHistory.isEmpty()) {
                     EmptyStateBanner(message = str(StrKey.noData))
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        accessHistory.take(15).forEachIndexed { idx, h ->
-                            if (idx > 0) HorizontalDivider()
-                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                Text(
-                                    text = "${userById[h.entityId]?.fullName ?: h.entityId ?: "-"} · ${h.reason ?: ""}",
-                                    fontWeight = FontWeight.Medium,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = "${Formatters.formatDateTime(h.createdAt)} • ${userById[h.actor]?.fullName ?: h.actor}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                    val filteredHistory = remember(accessHistory, historyQuery, userById) {
+                        val q = historyQuery.trim().lowercase()
+                        if (q.isEmpty()) accessHistory
+                        else accessHistory.filter { h ->
+                            val targetName = userById[h.entityId]?.fullName?.lowercase() ?: ""
+                            val actorName = userById[h.actor]?.fullName?.lowercase() ?: ""
+                            targetName.contains(q) || actorName.contains(q) || (h.reason?.lowercase()?.contains(q) == true)
+                        }
+                    }
+                    if (accessHistory.size > 6) {
+                        OutlinedTextField(
+                            value = historyQuery,
+                            onValueChange = { historyQuery = it },
+                            placeholder = { Text(str(StrKey.searchAuditLogs)) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        )
+                    }
+                    if (filteredHistory.isEmpty()) {
+                        EmptyStateBanner(message = str(StrKey.noData))
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            filteredHistory.take(historyVisibleCount).forEachIndexed { idx, h ->
+                                if (idx > 0) HorizontalDivider()
+                                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                    Text(
+                                        text = "${userById[h.entityId]?.fullName ?: h.entityId ?: "-"} · ${h.reason ?: ""}",
+                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = "${Formatters.formatDateTime(h.createdAt)} • ${userById[h.actor]?.fullName ?: h.actor}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (historyVisibleCount < filteredHistory.size) {
+                                OutlinedButton(
+                                    onClick = { historyVisibleCount += 20 },
+                                    shape = FirozaButtonShape,
+                                    modifier = Modifier.fillMaxWidth().testTag("access_history_show_more_btn")
+                                ) {
+                                    Text("${str(StrKey.showMore)} (${filteredHistory.size - historyVisibleCount})")
+                                }
                             }
                         }
                     }
@@ -373,6 +439,63 @@ fun UserAccessScreen(
                 modifier = Modifier.fillMaxWidth().testTag("access_reason_input")
             )
 
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    resetTarget?.let { target ->
+        var newPwd by remember(target.id) { mutableStateOf("") }
+        var reason by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+
+        FirozaFormDialog(
+            title = str(StrKey.resetPassword),
+            subtitle = "${target.fullName} (${target.email})",
+            onDismissRequest = { resetTarget = null },
+            actions = {
+                TextButton(onClick = { resetTarget = null }, shape = FirozaButtonShape) { Text(str(StrKey.cancel)) }
+                Button(
+                    shape = FirozaButtonShape,
+                    onClick = {
+                        if (newPwd.length < 12) {
+                            err = "Password must be at least 12 characters"
+                            return@Button
+                        }
+                        if (reason.trim().length < 3) {
+                            err = "Reason must be at least 3 characters"
+                            return@Button
+                        }
+                        onResetUserPassword(target.id, newPwd, reason.trim())
+                        resetTarget = null
+                    },
+                    modifier = Modifier.testTag("confirm_user_pwd_reset_btn")
+                ) {
+                    Text(str(StrKey.confirm))
+                }
+            }
+        ) {
+            OutlinedTextField(
+                value = newPwd,
+                onValueChange = { newPwd = it; err = null },
+                label = { Text(str(StrKey.newPassword)) },
+                supportingText = { Text(str(StrKey.passwordGuidance)) },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().testTag("user_pwd_reset_input")
+            )
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it; err = null },
+                label = { Text(str(StrKey.reason)) },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("user_pwd_reset_reason_input")
+            )
             if (err != null) {
                 Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }

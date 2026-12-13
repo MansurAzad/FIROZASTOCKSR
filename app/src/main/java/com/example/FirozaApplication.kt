@@ -4,10 +4,12 @@ import android.app.Application
 import com.example.data.local.AppPreferences
 import com.example.data.local.FirozaDatabase
 import com.example.data.repository.FirozaRepository
+import com.example.util.AlertNotifier
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class FirozaApplication : Application() {
@@ -22,6 +24,8 @@ class FirozaApplication : Application() {
         applicationScope.launch {
             repository.ensureSeededAccounts()
             WidgetUpdater.refreshAll(this@FirozaApplication)
+            val alertsOn = runCatching { preferences.alertsEnabledFlow.first() }.getOrDefault(false)
+            AlertNotifier.schedulePeriodicChecks(this@FirozaApplication, alertsOn)
         }
     }
 

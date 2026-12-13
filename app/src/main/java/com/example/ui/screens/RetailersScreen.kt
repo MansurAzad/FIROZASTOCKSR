@@ -34,7 +34,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
+import com.example.domain.ImeiCheckResult
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -107,7 +109,7 @@ fun RetailersScreen(
     focusNonce: Int = 0,
     observeLedger: (retailerId: String, fromDate: String, toDate: String) -> Flow<List<RetailerLedgerEntry>>,
     onLoadSaleItems: suspend (String) -> List<ReceiptItemLine>,
-    onAddRetailer: (name: String, phone: String?, address: String?, salesmanId: String) -> Unit,
+    onAddRetailer: (name: String, phone: String?, address: String?, salesmanId: String, creditLimit: Double) -> Unit,
     onCollectPayment: (retailerId: String, amount: Double, note: String?, onPaid: (RetailerPaymentEntity) -> Unit) -> Unit,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
     onStartSale: (retailerId: String) -> Unit = {},
@@ -129,6 +131,7 @@ fun RetailersScreen(
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var newAddress by remember { mutableStateOf("") }
+    var newCreditLimit by remember { mutableStateOf("") }
     var newSalesmanId by remember(salesmen, user) {
         mutableStateOf(if (user.isAdmin) (salesmen.firstOrNull()?.id ?: user.id) else user.id)
     }
@@ -236,32 +239,47 @@ fun RetailersScreen(
                                     )
                                 }
                             )
-                            if (user.isAdmin && salesmen.isNotEmpty()) {
-                                val selectedSm = salesmen.find { it.id == newSalesmanId }
-                                FirozaEntityDropdown(
-                                    label = str(StrKey.salesman),
-                                    selectedText = selectedSm?.let {
-                                        "${it.fullName}${it.phone?.let { p -> " ($p)" } ?: ""}"
-                                    } ?: "",
-                                    items = salesmen,
-                                    itemLabel = { it.fullName },
-                                    itemSubLabel = { it.phone },
-                                    isSelected = { it.id == newSalesmanId },
-                                    searchable = salesmen.size > 5,
-                                    searchFilter = { s, q ->
-                                        s.fullName.lowercase().contains(q) || (s.phone?.lowercase()?.contains(q) == true)
-                                    },
-                                    leadingIcon = Icons.Default.Person,
-                                    onSelect = { newSalesmanId = it.id },
-                                    modifier = Modifier.fillMaxWidth().testTag("retailer_add_salesman_dropdown")
+                            if (user.isAdmin) {
+                                if (salesmen.isNotEmpty()) {
+                                    val selectedSm = salesmen.find { it.id == newSalesmanId }
+                                    FirozaEntityDropdown(
+                                        label = str(StrKey.salesman),
+                                        selectedText = selectedSm?.let {
+                                            "${it.fullName}${it.phone?.let { p -> " ($p)" } ?: ""}"
+                                        } ?: "",
+                                        items = salesmen,
+                                        itemLabel = { it.fullName },
+                                        itemSubLabel = { it.phone },
+                                        isSelected = { it.id == newSalesmanId },
+                                        searchable = salesmen.size > 5,
+                                        searchFilter = { s, q ->
+                                            s.fullName.lowercase().contains(q) || (s.phone?.lowercase()?.contains(q) == true)
+                                        },
+                                        leadingIcon = Icons.Default.Person,
+                                        onSelect = { newSalesmanId = it.id },
+                                        modifier = Modifier.fillMaxWidth().testTag("retailer_add_salesman_dropdown")
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = newCreditLimit,
+                                    onValueChange = { newCreditLimit = it },
+                                    label = { Text(str(StrKey.creditLimit)) },
+                                    supportingText = { Text(str(StrKey.creditLimitHint)) },
+                                    singleLine = true,
+                                    shape = FirozaFieldShape,
+                                    colors = firozaFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.fillMaxWidth().testTag("retailer_credit_limit_input")
                                 )
                             }
                             Button(
                                 onClick = {
-                                    onAddRetailer(newName, newPhone.ifBlank { null }, newAddress.ifBlank { null }, newSalesmanId)
+                                    val limitVal = newCreditLimit.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                                    onAddRetailer(newName, newPhone.ifBlank { null }, newAddress.ifBlank { null }, newSalesmanId, limitVal)
                                     newName = ""
                                     newPhone = ""
                                     newAddress = ""
+                                    newCreditLimit = ""
                                 },
                                 enabled = !busy && newName.isNotBlank(),
                                 shape = FirozaButtonShape,
@@ -517,10 +535,45 @@ fun RetailersScreen(
                                 }
 
                                 Text(
-                                    "${str(StrKey.total)}: ${Formatters.money(r.salesTotal)} | ${str(StrKey.paid)}: ${Formatters.money(r.paidTotal)}",
+                                    buildString {
+                                        append("${str(StrKey.total)}: ${Formatters.money(r.salesTotal)} | ${str(StrKey.paid)}: ${Formatters.money(r.paidTotal)}")
+                                        if (r.returnsTotal > 0.005) {
+                                            append(" | ${str(StrKey.returned)}: ${Formatters.money(r.returnsTotal)}")
+                                        }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (r.creditLimit > 0.0) {
+                                    val overLimit = r.due > r.creditLimit
+                                    val nearLimit = !overLimit && r.due >= r.creditLimit * 0.85
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        StatusPill(
+                                            text = "${str(StrKey.creditLimit)}: ${Formatters.money(r.due)} / ${Formatters.money(r.creditLimit)}",
+                                            containerColor = when {
+                                                overLimit -> MaterialTheme.colorScheme.errorContainer
+                                                nearLimit -> semantic.warningContainer
+                                                else -> MaterialTheme.colorScheme.secondaryContainer
+                                            },
+                                            contentColor = when {
+                                                overLimit -> MaterialTheme.colorScheme.error
+                                                nearLimit -> semantic.warning
+                                                else -> MaterialTheme.colorScheme.secondary
+                                            }
+                                        )
+                                        if (overLimit) {
+                                            Text(
+                                                text = str(StrKey.creditLimitExceeded),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
 
                                 if (user.isAdmin || (user.permissions.retailerManage && r.salesmanId == user.id)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -563,6 +616,26 @@ fun RetailersScreen(
                                                 Icon(Icons.Default.Call, contentDescription = str(StrKey.phone), modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(4.dp))
                                                 Text(r.phone)
+                                            }
+                                        }
+                                        if (r.due > 0.01) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    PrintAndExport.shareOverdueReminder(
+                                                        context = context,
+                                                        lang = lang,
+                                                        business = businessInfo,
+                                                        retailerName = r.name,
+                                                        phone = r.phone,
+                                                        totalDue = r.due,
+                                                        overdueAmount = r.due,
+                                                        ageDays = 0
+                                                    )
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 44.dp).testTag("retailer_share_reminder_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = str(StrKey.shareDueReminder), modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -643,20 +716,34 @@ fun RetailersScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(str(StrKey.ledger), fontWeight = FontWeight.SemiBold)
-                                        OutlinedButton(
-                                            onClick = {
-                                                PrintAndExport.printRetailerLedger(
-                                                    context, lang, businessInfo, r.name, r.phone,
-                                                    r.salesTotal, r.paidTotal, r.due, ledger
-                                                )
-                                            },
-                                            shape = FirozaButtonShape,
-                                            modifier = Modifier.heightIn(min = 42.dp).testTag("retailer_print_ledger_${r.id}")
-                                        ) {
-                                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(str(StrKey.print))
+                                        Text(str(StrKey.ledger), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    PrintAndExport.shareRetailerLedgerPdf(
+                                                        context, lang, businessInfo, r.name, r.phone,
+                                                        r.salesTotal, r.paidTotal, r.due, ledger
+                                                    )
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 42.dp).testTag("retailer_share_ledger_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    PrintAndExport.printRetailerLedger(
+                                                        context, lang, businessInfo, r.name, r.phone,
+                                                        r.salesTotal, r.paidTotal, r.due, ledger
+                                                    )
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 42.dp).testTag("retailer_print_ledger_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.print))
+                                            }
                                         }
                                     }
 
@@ -701,9 +788,14 @@ fun RetailersScreen(
                                                         ) {
                                                             Column(modifier = Modifier.weight(1f)) {
                                                                 Text(
-                                                                    text = if (e.entryType == "sale") str(StrKey.sales) else str(StrKey.collectPayment),
+                                                                    text = when (e.entryType) {
+                                                                        "sale" -> str(StrKey.sales)
+                                                                        "return" -> str(StrKey.customerReturn)
+                                                                        else -> str(StrKey.collectPayment)
+                                                                    },
                                                                     fontWeight = FontWeight.SemiBold,
-                                                                    style = MaterialTheme.typography.bodyMedium
+                                                                    style = MaterialTheme.typography.bodyMedium,
+                                                                    color = if (e.entryType == "return") semantic.warning else MaterialTheme.colorScheme.onSurface
                                                                 )
                                                                 Text(
                                                                     Formatters.formatDateTime(e.createdAt),
@@ -712,8 +804,15 @@ fun RetailersScreen(
                                                                 )
                                                             }
                                                             Text(
-                                                                text = if (e.entryType == "sale") Formatters.money(e.total) else Formatters.money(e.amount),
-                                                                fontWeight = FontWeight.Bold
+                                                                text = if (e.entryType == "sale") Formatters.money(e.total)
+                                                                else if (e.entryType == "return") "-${Formatters.money(e.amount)}"
+                                                                else Formatters.money(e.amount),
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = when (e.entryType) {
+                                                                    "return" -> semantic.warning
+                                                                    "payment" -> semantic.success
+                                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                                }
                                                             )
                                                         }
                                                         if (e.entryType == "sale") {
@@ -729,32 +828,61 @@ fun RetailersScreen(
                                                             horizontalArrangement = Arrangement.SpaceBetween,
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
-                                                            OutlinedButton(
-                                                                onClick = {
-                                                                    scope.launch {
-                                                                        if (e.entryType == "sale") {
-                                                                            val items = onLoadSaleItems(e.id)
-                                                                            PrintAndExport.printSaleInvoice(
-                                                                                context, lang, businessInfo, e.id, e.createdAt,
-                                                                                r.name, r.phone, userById[r.salesmanId]?.fullName ?: "",
-                                                                                items, e.total ?: 0.0, e.paid ?: 0.0
-                                                                            )
-                                                                        } else {
-                                                                            PrintAndExport.printMoneyReceipt(
-                                                                                context, lang, businessInfo, e.id, e.createdAt,
-                                                                                r.name, userById[r.salesmanId]?.fullName ?: user.fullName,
-                                                                                e.amount ?: 0.0, e.note
-                                                                            )
-                                                                        }
+                                                            if (e.entryType != "return") {
+                                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                                    OutlinedButton(
+                                                                        onClick = {
+                                                                            scope.launch {
+                                                                                if (e.entryType == "sale") {
+                                                                                    val items = onLoadSaleItems(e.id)
+                                                                                    PrintAndExport.printSaleInvoice(
+                                                                                        context, lang, businessInfo, e.id, e.createdAt,
+                                                                                        r.name, r.phone, userById[r.salesmanId]?.fullName ?: "",
+                                                                                        items, e.total ?: 0.0, e.paid ?: 0.0
+                                                                                    )
+                                                                                } else {
+                                                                                    PrintAndExport.printMoneyReceipt(
+                                                                                        context, lang, businessInfo, e.id, e.createdAt,
+                                                                                        r.name, userById[r.salesmanId]?.fullName ?: user.fullName,
+                                                                                        e.amount ?: 0.0, e.note
+                                                                                    )
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                        shape = FirozaButtonShape
+                                                                    ) {
+                                                                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                        Spacer(Modifier.width(4.dp))
+                                                                        Text(str(StrKey.receipt))
                                                                     }
-                                                                },
-                                                                shape = FirozaButtonShape
-                                                            ) {
-                                                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                                Spacer(Modifier.width(4.dp))
-                                                                Text(str(StrKey.receipt))
+                                                                    OutlinedButton(
+                                                                        onClick = {
+                                                                            scope.launch {
+                                                                                if (e.entryType == "sale") {
+                                                                                    val items = onLoadSaleItems(e.id)
+                                                                                    PrintAndExport.shareSaleInvoicePdf(
+                                                                                        context, lang, businessInfo, e.id, e.createdAt,
+                                                                                        r.name, r.phone, userById[r.salesmanId]?.fullName ?: "",
+                                                                                        items, e.total ?: 0.0, 0.0, 0.0, e.total ?: 0.0, e.paid ?: 0.0
+                                                                                    )
+                                                                                } else {
+                                                                                    PrintAndExport.shareMoneyReceiptPdf(
+                                                                                        context, lang, businessInfo, e.id, e.createdAt,
+                                                                                        r.name, userById[r.salesmanId]?.fullName ?: user.fullName,
+                                                                                        e.amount ?: 0.0, e.note
+                                                                                    )
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                        shape = FirozaButtonShape
+                                                                    ) {
+                                                                        Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                Spacer(Modifier.width(1.dp))
                                                             }
-                                                            if (user.isAdmin) {
+                                                            if (user.isAdmin && e.entryType != "return") {
                                                                 RecordActionsInline(
                                                                     canEdit = e.entryType == "payment",
                                                                     canDelete = true,
@@ -807,6 +935,9 @@ fun RetailersScreen(
             initialField1 = r.name,
             initialField2 = r.phone ?: "",
             initialField3 = r.address ?: "",
+            initialExtra1 = if (r.creditLimit > 0.0) Formatters.moneyInput(r.creditLimit) else "",
+            initialSalesmanId = r.salesmanId,
+            salesmen = if (user.isAdmin) salesmen else emptyList(),
             onDismiss = { editRetailer = null },
             onConfirmEdit = { values, reason ->
                 onManageRecord("retailers", r.id, "update", values, reason)

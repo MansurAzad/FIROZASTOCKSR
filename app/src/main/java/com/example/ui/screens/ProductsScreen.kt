@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -34,14 +35,18 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +54,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.StockReceiptEntity
 import com.example.data.local.UserEntity
+import com.example.domain.BatchPurchaseLine
 import com.example.domain.BusinessInfo
 import com.example.domain.CurrentUser
 import com.example.domain.ImeiCheckResult
@@ -101,6 +110,7 @@ import com.example.ui.components.RecordEditKind
 import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
+import com.example.util.CsvImportHelper
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
 
@@ -138,9 +148,18 @@ fun ProductsScreen(
         receivedOn: String,
         note: String?
     ) -> Unit,
+    onReceiveStockBatch: (
+        lines: List<BatchPurchaseLine>,
+        supplier: String,
+        purchaseRef: String,
+        batchRef: String?,
+        receivedOn: String,
+        note: String?
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onLoadReceipts: suspend (productId: String) -> List<StockReceiptEntity>,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
     onNavigateToStockIssue: () -> Unit = {},
+    onOpenImeiTracker: () -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -198,6 +217,8 @@ fun ProductsScreen(
         }
     }
 
+    val csvImportedTpl = str(StrKey.csvImportedCount)
+    val noValidCsvMsg = str(StrKey.noData)
     val csvHeaders = listOf(str(StrKey.labelName), str(StrKey.model), str(StrKey.stock), str(StrKey.sellingPrice), str(StrKey.latestPurchaseCost))
     val exportCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
@@ -211,6 +232,20 @@ fun ProductsScreen(
             )
             PrintAndExport.writeBytesToUri(context, uri, bytes)
             onShowToast("CSV exported")
+        }
+    }
+    val importCatalogLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = PrintAndExport.readTextFromUri(context, uri)
+            val drafts = CsvImportHelper.parseProductCsv(text)
+            if (drafts.isEmpty()) {
+                onShowToast(noValidCsvMsg)
+            } else {
+                onAddProductsBatch(drafts)
+                onShowToast(csvImportedTpl.format(drafts.size))
+            }
         }
     }
 
@@ -363,6 +398,42 @@ fun ProductsScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(str(StrKey.stockIssue))
                         }
+                    }
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 280.dp,
+                        spacing = 8.dp,
+                        first = { mod ->
+                            OutlinedButton(
+                                onClick = { importCatalogLauncher.launch(arrayOf("text/*", "text/csv")) },
+                                shape = FirozaButtonShape,
+                                modifier = mod.heightIn(min = 46.dp).testTag("product_import_csv_btn")
+                            ) {
+                                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.importCsvCatalog))
+                            }
+                        },
+                        second = { mod ->
+                            OutlinedButton(
+                                onClick = onOpenImeiTracker,
+                                shape = FirozaButtonShape,
+                                modifier = mod.heightIn(min = 46.dp).testTag("product_imei_tracker_btn")
+                            ) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.imeiTracker))
+                            }
+                        }
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onOpenImeiTracker,
+                        shape = FirozaButtonShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("product_imei_tracker_btn")
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(str(StrKey.imeiTracker))
                     }
                 }
             }
@@ -524,7 +595,12 @@ fun ProductsScreen(
             onSubmit = { productId, imeisList, qty, supplier, purRef, batchRef, cost, date, note ->
                 onReceiveStock(productId, imeisList, qty, supplier, purRef, batchRef, cost, date, note)
                 showReceiveDialog = false
-            }
+            },
+            onSubmitBatch = { lines, supplier, purRef, batchRef, date, note ->
+                onReceiveStockBatch(lines, supplier, purRef, batchRef, date, note)
+                showReceiveDialog = false
+            },
+            onShowToast = onShowToast
         )
     }
 
@@ -772,7 +848,7 @@ private fun ImeiInventoryDialog(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ReceiveStockDialog(
     products: List<ProductStockRow>,
@@ -791,9 +867,22 @@ private fun ReceiveStockDialog(
         unitCost: Double,
         receivedOn: String,
         note: String?
-    ) -> Unit
+    ) -> Unit,
+    onSubmitBatch: (
+        lines: List<BatchPurchaseLine>,
+        supplier: String,
+        purchaseRef: String,
+        batchRef: String?,
+        receivedOn: String,
+        note: String?
+    ) -> Unit,
+    onShowToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val initialProd = initialProduct ?: products.first()
+    var batchMode by remember { mutableStateOf(false) }
+    var pendingLines by remember { mutableStateOf<List<BatchPurchaseLine>>(emptyList()) }
+
     var brandFilter by remember(initialProd.id) {
         mutableStateOf(
             if (initialProduct != null) CatalogPresets.extractBrandFromName(initialProd.name)
@@ -832,6 +921,7 @@ private fun ReceiveStockDialog(
 
     val invalidReceiptMsg = str(StrKey.invalidReceipt)
     val dupImeiMsg = str(StrKey.duplicateImei)
+    val csvImportedTpl = str(StrKey.csvImportedCount)
 
     val parsedImeis = remember(imeiLines) {
         imeiLines.lines().map { Formatters.extractImei(it) }.filter { it.isNotEmpty() }
@@ -839,51 +929,106 @@ private fun ReceiveStockDialog(
     val effectiveQty = if (product.isSmartphone) parsedImeis.size else (qtyText.toIntOrNull() ?: 0)
     val costVal = unitCost.toDoubleOrNull()
 
+    val importImeiLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = PrintAndExport.readTextFromUri(context, uri)
+            val res = CsvImportHelper.parseImeiList(text)
+            if (res.validImeis.isEmpty()) {
+                err = "No valid 15-digit IMEIs found in file"
+            } else {
+                val existing = parsedImeis.toSet()
+                val merged = (parsedImeis + res.validImeis.filter { it !in existing })
+                imeiLines = merged.joinToString("\n")
+                err = null
+                onShowToast(csvImportedTpl.format(res.validImeis.size))
+            }
+        }
+    }
+
+    fun buildCurrentLine(): BatchPurchaseLine? {
+        val cost = unitCost.toDoubleOrNull()
+        if (cost == null || cost < 0) {
+            err = invalidReceiptMsg
+            return null
+        }
+        return if (product.isSmartphone) {
+            val list = parsedImeis
+            if (list.isEmpty()) {
+                err = invalidReceiptMsg
+                return null
+            }
+            if (list.toSet().size != list.size) {
+                err = dupImeiMsg
+                return null
+            }
+            val queuedImeis = pendingLines.flatMap { it.imeis }.toSet()
+            if (list.any { it in queuedImeis }) {
+                err = dupImeiMsg
+                return null
+            }
+            val bad = list.firstOrNull { !Formatters.isValidImeiFormat(it) }
+            if (bad != null) {
+                err = "Invalid Luhn IMEI: $bad"
+                return null
+            }
+            BatchPurchaseLine(product.id, product.name, true, list, list.size, cost)
+        } else {
+            val qty = qtyText.toIntOrNull() ?: 0
+            if (qty <= 0) {
+                err = invalidReceiptMsg
+                return null
+            }
+            BatchPurchaseLine(product.id, product.name, false, emptyList(), qty, cost)
+        }
+    }
+
     FirozaFormDialog(
         title = str(StrKey.receiveStock),
-        subtitle = product.name,
+        subtitle = if (batchMode) "${str(StrKey.batchPurchase)} (${pendingLines.size})" else product.name,
         onDismissRequest = onDismiss,
         actions = {
             TextButton(onClick = onDismiss, shape = FirozaButtonShape) { Text(str(StrKey.cancel)) }
             Button(
                 shape = FirozaButtonShape,
+                enabled = !batchMode || pendingLines.isNotEmpty(),
                 onClick = {
-                    val cost = unitCost.toDoubleOrNull()
-                    if (supplier.isBlank() || purchaseRef.isBlank() || cost == null || cost < 0 || Formatters.parseLocalDateStartMillis(receivedOn) == null) {
+                    if (supplier.isBlank() || purchaseRef.isBlank() || Formatters.parseLocalDateStartMillis(receivedOn) == null) {
                         err = invalidReceiptMsg
                         return@Button
                     }
-                    if (product.isSmartphone) {
-                        val list = parsedImeis
-                        if (list.isEmpty()) {
+                    if (batchMode) {
+                        if (pendingLines.isEmpty()) {
                             err = invalidReceiptMsg
                             return@Button
                         }
-                        if (list.toSet().size != list.size) {
-                            err = dupImeiMsg
-                            return@Button
-                        }
-                        val bad = list.firstOrNull { !Formatters.isValidImeiFormat(it) }
-                        if (bad != null) {
-                            err = "Invalid Luhn IMEI: $bad"
-                            return@Button
-                        }
-                        onSubmit(product.id, list, list.size, supplier, purchaseRef, batchRef.ifBlank { null }, cost, receivedOn, note.ifBlank { null })
+                        onSubmitBatch(pendingLines, supplier, purchaseRef, batchRef.ifBlank { null }, receivedOn, note.ifBlank { null })
                     } else {
-                        val qty = qtyText.toIntOrNull() ?: 0
-                        if (qty <= 0) {
-                            err = invalidReceiptMsg
-                            return@Button
-                        }
-                        onSubmit(product.id, emptyList(), qty, supplier, purchaseRef, batchRef.ifBlank { null }, cost, receivedOn, note.ifBlank { null })
+                        val line = buildCurrentLine() ?: return@Button
+                        onSubmit(line.productId, line.imeis, line.qty, supplier, purchaseRef, batchRef.ifBlank { null }, line.unitCost, receivedOn, note.ifBlank { null })
                     }
                 },
                 modifier = Modifier.testTag("receive_confirm_btn")
             ) {
-                Text(str(StrKey.confirm))
+                Text(if (batchMode) "${str(StrKey.saveBatchPurchase)} (${pendingLines.size})" else str(StrKey.confirm))
             }
         }
     ) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !batchMode,
+                onClick = { batchMode = false; err = null },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                modifier = Modifier.testTag("receive_mode_single")
+            ) { Text(str(StrKey.singleAdd)) }
+            SegmentedButton(
+                selected = batchMode,
+                onClick = { batchMode = true; err = null },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                modifier = Modifier.testTag("receive_mode_batch")
+            ) { Text(str(StrKey.batchPurchase)) }
+        }
         FirozaResponsivePair(
             minTwoColumnWidth = 260.dp,
             spacing = 8.dp,
@@ -1032,6 +1177,15 @@ private fun ReceiveStockDialog(
                     }
                 }
             )
+            OutlinedButton(
+                onClick = { importImeiLauncher.launch(arrayOf("text/*", "text/csv", "text/plain")) },
+                shape = FirozaButtonShape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("receive_import_imei_csv_btn")
+            ) {
+                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(str(StrKey.importCsvImeis))
+            }
             OutlinedTextField(
                 value = imeiLines,
                 onValueChange = { imeiLines = it; err = null },
@@ -1061,6 +1215,61 @@ private fun ReceiveStockDialog(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
+        }
+        if (batchMode) {
+            OutlinedButton(
+                onClick = {
+                    val line = buildCurrentLine()
+                    if (line != null) {
+                        pendingLines = pendingLines + line
+                        imeiLines = ""
+                        qtyText = "1"
+                        err = null
+                    }
+                },
+                shape = FirozaButtonShape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("receive_add_batch_line_btn")
+            ) {
+                Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(str(StrKey.addPurchaseLine))
+            }
+            if (pendingLines.isNotEmpty()) {
+                HorizontalDivider()
+                Text(
+                    text = "${str(StrKey.pendingPurchaseLines)} (${pendingLines.size}) · ${Formatters.money(pendingLines.sumOf { it.qty * it.unitCost })}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                pendingLines.forEachIndexed { idx, line ->
+                    Card(
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(line.productName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "x${line.qty} @ ${Formatters.money(line.unitCost)} = ${Formatters.money(line.qty * line.unitCost)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = {
+                                pendingLines = pendingLines.filterIndexed { i, _ -> i != idx }
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = str(StrKey.remove), tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
         }
         OutlinedTextField(
             value = note,
