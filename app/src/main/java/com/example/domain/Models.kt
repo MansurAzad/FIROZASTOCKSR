@@ -477,6 +477,20 @@ enum class ResetMode {
     FACTORY_FULL
 }
 
+data class CloudSyncStatus(
+    val configured: Boolean = false,
+    val supabaseUrl: String = "",
+    val maskedKeyPreview: String = "",
+    val online: Boolean = false,
+    val realtimeConnected: Boolean = false,
+    val syncing: Boolean = false,
+    val autoSyncEnabled: Boolean = true,
+    val lastSyncAt: Long? = null,
+    val pendingCount: Int = 0,
+    val remoteTablesReady: Boolean? = null,
+    val lastError: String? = null
+)
+
 sealed interface RecordUpdateValues {
     data class ProductValues(val name: String, val model: String?, val sellingPrice: Double) : RecordUpdateValues
     data class RetailerValues(

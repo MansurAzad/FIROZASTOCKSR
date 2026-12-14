@@ -317,3 +317,22 @@ data class PurchaseReturnEntity(
     val createdBy: String,
     val createdAt: Long
 )
+
+@Entity(
+    tableName = "sync_outbox",
+    indices = [
+        Index(value = ["tableName", "recordId"], unique = true),
+        Index(value = ["createdAt"])
+    ]
+)
+data class SyncOutboxEntity(
+    @PrimaryKey val id: String,
+    val tableName: String,
+    val recordId: String,
+    val operation: String, // "upsert" | "delete"
+    val payloadJson: String = "",
+    val createdAt: Long,
+    val retryCount: Int = 0,
+    val lastError: String? = null
+)
+

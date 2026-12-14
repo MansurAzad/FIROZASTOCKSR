@@ -58,10 +58,16 @@ import com.example.domain.SalesmanSummaryData
 import com.example.domain.SecuritySettings
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
+import com.example.data.remote.CloudSyncTransport
+import com.example.data.remote.RemoteHealthResult
+import com.example.data.remote.SupabaseSchema
+import com.example.data.remote.SupabaseSyncEngine
+import com.example.domain.CloudSyncStatus
 import com.example.i18n.AppLang
 import com.example.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -81,7 +87,9 @@ import kotlin.math.roundToInt
 
 class FirozaRepository(
     private val db: FirozaDatabase,
-    private val prefs: AppPreferences
+    private val prefs: AppPreferences,
+    private val cloudTransport: CloudSyncTransport? = null,
+    private val onRemoteDataMerged: () -> Unit = {}
 ) {
     companion object {
         const val RESET_PHRASE = "RESET FIROZA"
@@ -108,6 +116,40 @@ class FirozaRepository(
     val overdueDaysFlow: Flow<Int> = prefs.overdueDaysFlow
     val alertsEnabledFlow: Flow<Boolean> = prefs.alertsEnabledFlow
     val securitySettingsFlow: Flow<SecuritySettings> = prefs.securitySettingsFlow
+
+    private val syncEngine = SupabaseSyncEngine(
+        db = db,
+        prefs = prefs,
+        transport = cloudTransport,
+        snapshotSupplier = { buildBusinessSnapshotJson() },
+        prefsSnapshotSupplier = { buildPreferencesSnapshotJson() },
+        onRemoteDataMerged = onRemoteDataMerged
+    )
+
+    val cloudSyncStatusFlow: StateFlow<CloudSyncStatus> = syncEngine.statusFlow
+
+    fun setCloudNetworkOnline(online: Boolean) = syncEngine.setNetworkOnline(online)
+
+    fun startCloudRealtimeAndAutoSync() = syncEngine.startRealtimeAndAutoSync()
+
+    suspend fun setCloudAutoSyncEnabled(enabled: Boolean) = syncEngine.setAutoSyncEnabled(enabled)
+
+    suspend fun checkCloudTablesHealth(): RemoteHealthResult = syncEngine.checkHealth()
+
+    suspend fun syncWithCloudNow(forceFullPush: Boolean = false): Result<Unit> =
+        syncEngine.syncBidirectional(forceFullPush)
+
+    suspend fun pushAllLocalToCloud(actorId: String): Result<Unit> {
+        requireActiveSuperOrOwner(actorId)
+        return syncEngine.pushOnly(forceAll = true)
+    }
+
+    suspend fun pullAllCloudToLocal(actorId: String): Result<Unit> {
+        requireActiveSuperOrOwner(actorId)
+        return syncEngine.pullOnly(force = true)
+    }
+
+    fun getSupabaseMigrationSql(): String = SupabaseSchema.FULL_MIGRATION_SQL
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val currentUserFlow: Flow<CurrentUser?> = prefs.currentUserIdFlow.flatMapLatest { uid ->
@@ -173,17 +215,31 @@ class FirozaRepository(
         }
     }
 
-    suspend fun setLang(lang: AppLang) = prefs.setLang(lang)
+    suspend fun setLang(lang: AppLang) {
+        prefs.setLang(lang)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
+    }
 
-    suspend fun saveBusinessInfo(info: BusinessInfo) = prefs.saveBusinessInfo(info)
+    suspend fun saveBusinessInfo(info: BusinessInfo) {
+        prefs.saveBusinessInfo(info)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
+    }
 
     suspend fun setOverdueDaysThreshold(actorId: String, days: Int) {
         requireActiveSuperOrOwner(actorId)
         if (days !in 1..365) throw IllegalArgumentException("Days must be between 1 and 365")
         prefs.setOverdueDaysThreshold(days)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
     }
 
-    suspend fun setAlertsEnabled(enabled: Boolean) = prefs.setAlertsEnabled(enabled)
+    suspend fun setAlertsEnabled(enabled: Boolean) {
+        prefs.setAlertsEnabled(enabled)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
+    }
 
     suspend fun setOwnerPin(actorId: String, pin: String, lockOnLaunch: Boolean) {
         requireActiveSuperOrOwner(actorId)
@@ -192,6 +248,8 @@ class FirozaRepository(
             throw IllegalArgumentException("PIN must be 4 to 6 digits")
         }
         prefs.savePinSettings(hashPassword(clean), lockOnLaunch)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun setPinLockOnLaunch(actorId: String, lockOnLaunch: Boolean) {
@@ -199,11 +257,15 @@ class FirozaRepository(
         val cur = prefs.securitySettingsFlow.first()
         if (!cur.hasPin) throw IllegalStateException("Set a PIN first")
         prefs.savePinSettings(cur.pinHash, lockOnLaunch)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun clearOwnerPin(actorId: String) {
         requireActiveSuperOrOwner(actorId)
         prefs.savePinSettings(null, false)
+        prefs.markSettingsUpdated()
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun verifyOwnerPin(pin: String): Boolean {
@@ -214,12 +276,17 @@ class FirozaRepository(
 
     suspend fun signIn(email: String, password: String): CurrentUser {
         ensureSeededAccounts()
-        val user = db.userDao().getByEmail(email.trim())
-            ?: throw IllegalArgumentException("Invalid email or password")
-        if (user.passwordHash != hashPassword(password)) {
+        val cleanEmail = email.trim()
+        var user = db.userDao().getByEmail(cleanEmail)
+        if (user == null || user.passwordHash != hashPassword(password)) {
+            syncEngine.pullUsersForSignIn()
+            user = db.userDao().getByEmail(cleanEmail)
+        }
+        if (user == null || user.passwordHash != hashPassword(password)) {
             throw IllegalArgumentException("Invalid email or password")
         }
         prefs.setCurrentUserId(user.id)
+        syncEngine.scheduleDebouncedPush()
         return CurrentUser.fromEntity(user)
     }
 
@@ -233,6 +300,7 @@ class FirozaRepository(
         }
         val user = db.userDao().getById(userId) ?: throw IllegalStateException("User not found")
         db.userDao().update(user.copy(passwordHash = hashPassword(newPassword)))
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun resetUserPassword(
@@ -267,6 +335,7 @@ class FirozaRepository(
                 )
             )
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun createSalesman(
@@ -317,6 +386,7 @@ class FirozaRepository(
                 createdAt = now
             )
         )
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun addProduct(
@@ -344,6 +414,7 @@ class FirozaRepository(
                 createdAt = System.currentTimeMillis()
             )
         )
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun addProductsBatch(actorId: String, drafts: List<NewProductDraft>): Int {
@@ -390,6 +461,7 @@ class FirozaRepository(
                 )
             )
         }
+        syncEngine.scheduleDebouncedPush()
         return cleaned.size
     }
 
@@ -398,6 +470,7 @@ class FirozaRepository(
         if (threshold < 0) throw IllegalArgumentException("Threshold must be >= 0")
         val p = db.productDao().getById(productId) ?: throw IllegalArgumentException("Product not found")
         db.productDao().update(p.copy(lowStockThreshold = threshold))
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun receiveStock(
@@ -507,6 +580,7 @@ class FirozaRepository(
                 )
             )
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun receiveStockBatch(
@@ -620,6 +694,7 @@ class FirozaRepository(
                 )
             )
         }
+        syncEngine.scheduleDebouncedPush()
         return lines.size
     }
 
@@ -745,6 +820,7 @@ class FirozaRepository(
                 }
             }
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun recordSale(
@@ -776,7 +852,7 @@ class FirozaRepository(
             actor.id
         }
 
-        return db.withTransaction {
+        val result = db.withTransaction {
             val retailer = db.retailerDao().getById(retailerId)
                 ?: throw IllegalArgumentException("Retailer not found")
             val retAssignments = db.retailerAssignmentDao().getForRetailer(retailerId)
@@ -911,6 +987,8 @@ class FirozaRepository(
             )
             saleId
         }
+        syncEngine.scheduleDebouncedPush()
+        return result
     }
 
     suspend fun recordSalesReturn(
@@ -937,7 +1015,7 @@ class FirozaRepository(
         val effectiveRefund = if (resolution == "replaced") 0.0 else refundAmount
         if (effectiveRefund < 0.0) throw IllegalArgumentException("Refund amount cannot be negative")
 
-        return db.withTransaction {
+        val res = db.withTransaction {
             val sale = db.saleDao().getById(saleId) ?: throw IllegalArgumentException("Invoice not found")
             if (!actorIsManager && sale.salesmanId != actor.id) {
                 throw IllegalStateException("Invoice not yours")
@@ -1062,6 +1140,8 @@ class FirozaRepository(
             )
             ret
         }
+        syncEngine.scheduleDebouncedPush()
+        return res
     }
 
     suspend fun recordPurchaseReturn(
@@ -1080,7 +1160,7 @@ class FirozaRepository(
         if (creditAmount < 0) throw IllegalArgumentException("Credit amount cannot be negative")
         val cleanImei = imei?.trim()?.ifBlank { null }
 
-        return db.withTransaction {
+        val res = db.withTransaction {
             val product = db.productDao().getById(productId) ?: throw IllegalArgumentException("Product not found")
             val now = System.currentTimeMillis()
             val effectiveQty = if (product.isSmartphone) 1 else qty
@@ -1156,6 +1236,8 @@ class FirozaRepository(
             )
             pr
         }
+        syncEngine.scheduleDebouncedPush()
+        return res
     }
 
     suspend fun addExpense(
@@ -1199,6 +1281,7 @@ class FirozaRepository(
                 now
             )
         }
+        syncEngine.scheduleDebouncedPush()
         return entity
     }
 
@@ -1308,6 +1391,7 @@ class FirozaRepository(
                 }
             }
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun addRetailer(
@@ -1380,6 +1464,7 @@ class FirozaRepository(
                 db.retailerAssignmentDao().insertAll(assignEntities)
             }
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun setRetailerAssignments(
@@ -1423,6 +1508,13 @@ class FirozaRepository(
 
             val existing = db.retailerAssignmentDao().getForRetailer(retailerId)
             val now = System.currentTimeMillis()
+            val newIds = merged.map { "${retailerId}_${it.salesmanId}" }.toSet()
+            val removedPairs = existing
+                .filter { it.id !in newIds }
+                .map { "retailer_salesman_assignments" to it.id }
+            if (removedPairs.isNotEmpty()) {
+                syncEngine.enqueueDeletes(removedPairs)
+            }
             db.retailerAssignmentDao().deleteByRetailer(retailerId)
             db.retailerAssignmentDao().insertAll(
                 merged.mapIndexed { idx, input ->
@@ -1452,6 +1544,7 @@ class FirozaRepository(
                 createdAt = now
             )
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun submitRetailerTermsChangeRequest(
@@ -1472,7 +1565,7 @@ class FirozaRepository(
         if (proposedPaymentDueDays !in 1..365) {
             throw IllegalArgumentException("Payment due days must be between 1 and 365")
         }
-        return db.withTransaction {
+        val res = db.withTransaction {
             val retailer = db.retailerDao().getById(retailerId)
                 ?: throw IllegalArgumentException("Retailer not found")
             val retAssignments = db.retailerAssignmentDao().getForRetailer(retailerId)
@@ -1512,6 +1605,8 @@ class FirozaRepository(
             )
             req
         }
+        syncEngine.scheduleDebouncedPush()
+        return res
     }
 
     suspend fun reviewRetailerTermsChangeRequest(
@@ -1522,7 +1617,7 @@ class FirozaRepository(
     ): RetailerApprovalRequestEntity {
         val actor = requireActiveAdmin(actorId)
         val cleanNote = reviewNote?.trim()?.ifBlank { null }
-        return db.withTransaction {
+        val res = db.withTransaction {
             val req = db.retailerApprovalDao().getById(requestId)
                 ?: throw IllegalArgumentException("Approval request not found")
             if (req.status != "pending") {
@@ -1587,6 +1682,8 @@ class FirozaRepository(
             )
             updatedReq
         }
+        syncEngine.scheduleDebouncedPush()
+        return res
     }
 
     suspend fun collectRetailerPayment(
@@ -1603,7 +1700,7 @@ class FirozaRepository(
         }
         if (amount <= 0) throw IllegalArgumentException("Positive payment amount required")
 
-        return db.withTransaction {
+        val res = db.withTransaction {
             val retailer = db.retailerDao().getById(retailerId)
                 ?: throw IllegalArgumentException("Retailer not found")
             val retAssignments = db.retailerAssignmentDao().getForRetailer(retailerId)
@@ -1660,6 +1757,8 @@ class FirozaRepository(
             db.retailerPaymentDao().insert(payment)
             payment
         }
+        syncEngine.scheduleDebouncedPush()
+        return res
     }
 
     suspend fun recordDeposit(
@@ -1679,6 +1778,7 @@ class FirozaRepository(
             createdAt = System.currentTimeMillis()
         )
         db.depositDao().insert(deposit)
+        syncEngine.scheduleDebouncedPush()
         return deposit
     }
 
@@ -1693,7 +1793,7 @@ class FirozaRepository(
         if (cleanSupplier.isEmpty() || amount <= 0) {
             throw IllegalArgumentException("Supplier and positive payment amount required")
         }
-        return db.withTransaction {
+        val res = db.withTransaction {
             val receipts = db.stockReceiptDao().getAll()
                 .filter { it.supplier.trim().equals(cleanSupplier, ignoreCase = true) && it.unitCost != null }
             val payments = db.supplierPaymentDao().getAll()
@@ -1716,6 +1816,8 @@ class FirozaRepository(
             db.supplierPaymentDao().insert(payment)
             payment
         }
+        syncEngine.scheduleDebouncedPush()
+        return res
     }
 
     suspend fun getSaleReceiptItems(saleId: String): List<ReceiptItemLine> {
@@ -2666,6 +2768,7 @@ class FirozaRepository(
             )
         }
         db.dealerRiskDao().upsertAssessments(assessments)
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun setDealerBlock(actorId: String, retailerId: String, blocked: Boolean, confirmed: Boolean) {
@@ -2680,6 +2783,7 @@ class FirozaRepository(
                 confirmedAt = System.currentTimeMillis()
             )
         )
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun manageUserAccess(
@@ -2771,6 +2875,7 @@ class FirozaRepository(
                 )
             )
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun manageBusinessRecord(
@@ -2808,6 +2913,7 @@ class FirozaRepository(
                             throw IllegalStateException("Product has stock or transaction history and cannot be deleted")
                         }
                         db.productDao().deleteById(id)
+                        syncEngine.enqueueDeletes(listOf("products" to id))
                         insertAudit(actor.id, "delete", table, id, cleanReason, p.name, null, now)
                     } else {
                         val v = values as? RecordUpdateValues.ProductValues
@@ -2829,9 +2935,13 @@ class FirozaRepository(
                         if (hasSales || hasPays) {
                             throw IllegalStateException("Retailer has ledger history and cannot be deleted")
                         }
+                        val delAppr = db.retailerApprovalDao().getAll().filter { it.retailerId == id }
+                            .map { "retailer_approval_requests" to it.id }
+                        val delAsgn = retAssignments.map { "retailer_salesman_assignments" to it.id }
                         db.retailerApprovalDao().deleteByRetailer(id)
                         db.retailerAssignmentDao().deleteByRetailer(id)
                         db.retailerDao().deleteById(id)
+                        syncEngine.enqueueDeletes(delAppr + delAsgn + listOf("retailers" to id))
                         insertAudit(actor.id, "delete", table, id, cleanReason, r.name, null, now)
                     } else {
                         val v = values as? RecordUpdateValues.RetailerValues
@@ -2955,6 +3065,7 @@ class FirozaRepository(
                     val exp = db.expenseDao().getById(id) ?: throw IllegalArgumentException("Expense not found")
                     if (action == "delete") {
                         db.expenseDao().deleteById(id)
+                        syncEngine.enqueueDeletes(listOf("expenses" to id))
                         insertAudit(actor.id, "delete", table, id, cleanReason, "${exp.title} (${exp.amount})", null, now)
                     } else {
                         val v = values as? RecordUpdateValues.ExpenseValues
@@ -2977,6 +3088,7 @@ class FirozaRepository(
                     val pay = db.retailerPaymentDao().getById(id) ?: throw IllegalArgumentException("Payment not found")
                     if (action == "delete") {
                         db.retailerPaymentDao().deleteById(id)
+                        syncEngine.enqueueDeletes(listOf("retailer_payments" to id))
                         insertAudit(actor.id, "delete", table, id, cleanReason, pay.amount.toString(), null, now)
                     } else {
                         val v = values as? RecordUpdateValues.AmountNoteValues
@@ -2998,6 +3110,7 @@ class FirozaRepository(
                     val dep = db.depositDao().getById(id) ?: throw IllegalArgumentException("Deposit not found")
                     if (action == "delete") {
                         db.depositDao().deleteById(id)
+                        syncEngine.enqueueDeletes(listOf("deposits" to id))
                         insertAudit(actor.id, "delete", table, id, cleanReason, dep.amount.toString(), null, now)
                     } else {
                         val v = values as? RecordUpdateValues.AmountNoteValues
@@ -3011,6 +3124,7 @@ class FirozaRepository(
                     val sp = db.supplierPaymentDao().getById(id) ?: throw IllegalArgumentException("Supplier payment not found")
                     if (action == "delete") {
                         db.supplierPaymentDao().deleteById(id)
+                        syncEngine.enqueueDeletes(listOf("supplier_payments" to id))
                         insertAudit(actor.id, "delete", table, id, cleanReason, sp.amount.toString(), null, now)
                     } else {
                         val v = values as? RecordUpdateValues.AmountNoteValues
@@ -3048,6 +3162,7 @@ class FirozaRepository(
                         db.stockReceiptDao().update(rec.copy(quantityRemaining = rec.quantityRemaining - 1))
                     }
                     db.imeiUnitDao().deleteById(id)
+                    syncEngine.enqueueDeletes(listOf("imei_units" to id))
                     insertAudit(actor.id, "delete", table, id, cleanReason, unit.imei, null, now)
                 }
                 "stock_receipts" -> {
@@ -3060,24 +3175,28 @@ class FirozaRepository(
                     if (hasMoves) throw IllegalStateException("Receipt has stock movement history")
                     val product = db.productDao().getById(rec.productId)
                         ?: throw IllegalStateException("Product not found")
-                    if (product.isSmartphone) {
+                    val delImeis = if (product.isSmartphone) {
                         val recImeis = db.imeiUnitDao().getAll().filter { it.receiptId == id }
                         if (recImeis.any { it.status != "in_stock" }) {
                             throw IllegalStateException("Some IMEIs in this receipt are no longer in stock")
                         }
                         db.imeiUnitDao().deleteByReceiptId(id)
+                        recImeis.map { "imei_units" to it.id }
                     } else {
                         if (product.stockQty < rec.quantityReceived) {
                             throw IllegalStateException("Insufficient warehouse stock to reverse receipt")
                         }
                         db.productDao().update(product.copy(stockQty = product.stockQty - rec.quantityReceived))
+                        emptyList()
                     }
                     db.stockReceiptDao().deleteById(id)
+                    syncEngine.enqueueDeletes(delImeis + listOf("stock_receipts" to id))
                     insertAudit(actor.id, "delete", table, id, cleanReason, "${rec.supplier} x ${rec.quantityReceived}", null, now)
                 }
                 else -> throw IllegalArgumentException("Unsupported table: $table")
             }
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     private suspend fun cancelBusinessHistory(actorId: String, table: String, id: String, reason: String) {
@@ -3112,6 +3231,7 @@ class FirozaRepository(
                 }
                 db.stockMovementDao().deleteBySaleId(id)
                 db.saleDao().deleteById(id)
+                syncEngine.enqueueDeletes(items.map { "stock_movements" to it.id } + listOf("sales" to id))
                 insertAudit(actorId, "cancel", table, id, reason, "sale total ${sale.total}", null, now)
             } else if (table == "stock_movements") {
                 val m = db.stockMovementDao().getById(id) ?: throw IllegalArgumentException("Movement not found")
@@ -3176,9 +3296,11 @@ class FirozaRepository(
                     }
                 }
                 db.stockMovementDao().deleteById(id)
+                syncEngine.enqueueDeletes(listOf("stock_movements" to id))
                 insertAudit(actorId, "cancel", table, id, reason, "${m.kind} x ${m.qty}", null, now)
             }
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun exportBusinessData(actorId: String): BackupSummary {
@@ -3380,6 +3502,10 @@ class FirozaRepository(
         )
 
         db.withTransaction {
+            val tombstones = syncEngine.collectAllBusinessRecordIds(
+                includeUsersExceptId = if (mode == ResetMode.FACTORY_FULL) actor.id else null,
+                includeAudit = mode == ResetMode.FACTORY_FULL
+            )
             clearBusinessTables()
             if (mode == ResetMode.FACTORY_FULL) {
                 db.auditAndExportDao().deleteAllAudit()
@@ -3390,6 +3516,9 @@ class FirozaRepository(
             } else {
                 insertAudit(actor.id, "reset", null, null, RESET_PHRASE, autoSafetyId, "BUSINESS_ONLY", now)
             }
+            if (tombstones.isNotEmpty()) {
+                syncEngine.enqueueDeletes(tombstones)
+            }
         }
         if (mode == ResetMode.FACTORY_FULL) {
             prefs.saveBusinessInfo(BusinessInfo.DEFAULT)
@@ -3397,7 +3526,9 @@ class FirozaRepository(
             prefs.setAlertsEnabled(true)
             prefs.savePinSettings(null, false)
             prefs.clearLastBackupMeta()
+            prefs.markSettingsUpdated()
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun restoreBusinessData(
@@ -3472,6 +3603,10 @@ class FirozaRepository(
         var activeUserIdAfterRestore = actor.id
 
         db.withTransaction {
+            val oldIds = syncEngine.collectAllBusinessRecordIds(
+                includeUsersExceptId = if (options.restoreUsersAndAccess && restoredUsers.isNotEmpty()) "" else null,
+                includeAudit = options.restoreAuditLogs && restoredAudit.isNotEmpty()
+            ).toSet()
             clearBusinessTables()
             if (products.isNotEmpty()) db.productDao().insertAll(products)
             if (retailers.isNotEmpty()) db.retailerDao().insertAll(retailers)
@@ -3511,6 +3646,15 @@ class FirozaRepository(
             if (options.restoreAuditLogs && restoredAudit.isNotEmpty()) {
                 db.auditAndExportDao().deleteAllAudit()
                 db.auditAndExportDao().insertAllAudit(restoredAudit)
+            }
+
+            val newIds = syncEngine.collectAllBusinessRecordIds(
+                includeUsersExceptId = if (options.restoreUsersAndAccess && restoredUsers.isNotEmpty()) "" else null,
+                includeAudit = options.restoreAuditLogs && restoredAudit.isNotEmpty()
+            ).toSet()
+            val removedIds = (oldIds - newIds).toList()
+            if (removedIds.isNotEmpty()) {
+                syncEngine.enqueueDeletes(removedIds)
             }
 
             insertAudit(
@@ -3556,7 +3700,9 @@ class FirozaRepository(
                 val lockOnLaunch = prefsObj.optBoolean("pin_lock_on_launch", false)
                 prefs.savePinSettings(restoredPinHash, lockOnLaunch)
             }
+            prefs.markSettingsUpdated()
         }
+        syncEngine.scheduleDebouncedPush()
     }
 
     suspend fun rollbackToLastSafetySnapshot(actorId: String) {

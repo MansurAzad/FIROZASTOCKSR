@@ -34,6 +34,11 @@ class AppPreferences(private val context: Context) {
         val OWNER_PIN_HASH = stringPreferencesKey("owner_pin_hash")
         val PIN_LOCK_ON_LAUNCH = booleanPreferencesKey("pin_lock_on_launch")
         val ALERTS_ENABLED = booleanPreferencesKey("alerts_enabled")
+        val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
+        val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
+        val LAST_SYNC_ERROR = stringPreferencesKey("last_sync_error")
+        val TABLE_PUSH_HASHES_JSON = stringPreferencesKey("table_push_hashes_json")
+        val SETTINGS_UPDATED_AT = longPreferencesKey("settings_updated_at")
     }
 
     val langFlow: Flow<AppLang> = context.dataStore.data.map { prefs ->
@@ -84,6 +89,26 @@ class AppPreferences(private val context: Context) {
             createdAt = at,
             reasonTag = prefs[Keys.SAFETY_EXPORT_TAG].orEmpty()
         )
+    }
+
+    val autoSyncEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.AUTO_SYNC_ENABLED] ?: true
+    }
+
+    val lastSyncAtFlow: Flow<Long?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_SYNC_AT]?.takeIf { it > 0L }
+    }
+
+    val lastSyncErrorFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_SYNC_ERROR]?.ifBlank { null }
+    }
+
+    val tablePushHashesJsonFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.TABLE_PUSH_HASHES_JSON].orEmpty()
+    }
+
+    val settingsUpdatedAtFlow: Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SETTINGS_UPDATED_AT] ?: 0L
     }
 
     suspend fun setLang(lang: AppLang) {
@@ -154,6 +179,37 @@ class AppPreferences(private val context: Context) {
             prefs.remove(Keys.SAFETY_EXPORT_ID)
             prefs.remove(Keys.SAFETY_EXPORT_AT)
             prefs.remove(Keys.SAFETY_EXPORT_TAG)
+        }
+    }
+
+    suspend fun setAutoSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AUTO_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun recordSyncResult(syncedAt: Long?, error: String?) {
+        context.dataStore.edit { prefs ->
+            if (syncedAt != null && syncedAt > 0L) {
+                prefs[Keys.LAST_SYNC_AT] = syncedAt
+            }
+            if (error.isNullOrBlank()) {
+                prefs.remove(Keys.LAST_SYNC_ERROR)
+            } else {
+                prefs[Keys.LAST_SYNC_ERROR] = error.take(400)
+            }
+        }
+    }
+
+    suspend fun saveTablePushHashesJson(json: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.TABLE_PUSH_HASHES_JSON] = json
+        }
+    }
+
+    suspend fun markSettingsUpdated(updatedAt: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SETTINGS_UPDATED_AT] = updatedAt
         }
     }
 }

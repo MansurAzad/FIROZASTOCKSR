@@ -446,7 +446,29 @@ enum class StrKey {
     applyRetailerDiscount,
     noInvoicesForReturn,
     requestedByLabel,
-    reviewedByLabel
+    reviewedByLabel,
+    cloudSync,
+    cloudSyncDesc,
+    realtimeConnected,
+    onlineStandby,
+    offlineQueued,
+    syncingNow,
+    autoSync,
+    pushToCloud,
+    pullFromCloud,
+    lastSynced,
+    neverSynced,
+    pendingSync,
+    verifyCloudSchema,
+    schemaSqlTitle,
+    viewSqlSchema,
+    copySql,
+    shareSql,
+    sqlCopied,
+    tablesReady,
+    tablesMissing,
+    secretMissingHint,
+    sqlMigrationGuide
 }
 
 object I18nDict {
@@ -968,7 +990,29 @@ object I18nDict {
         StrKey.applyRetailerDiscount to ("রিটেইলার ডিসকাউন্ট প্রয়োগ" to "Apply Retailer Discount"),
         StrKey.noInvoicesForReturn to ("ফেরত দেওয়ার মতো কোনো ইনভয়েস পাওয়া যায়নি" to "No invoices found for return"),
         StrKey.requestedByLabel to ("অনুরোধকারী" to "Requested By"),
-        StrKey.reviewedByLabel to ("অনুমোদনকারী" to "Reviewed By")
+        StrKey.reviewedByLabel to ("অনুমোদনকারী" to "Reviewed By"),
+        StrKey.cloudSync to ("সুপাবেজ ক্লাউড ও অনলাইন সিঙ্ক" to "Supabase Cloud & Online Sync"),
+        StrKey.cloudSyncDesc to ("সকল ডিভাইসের মধ্যে রিয়েলটাইম ও অফলাইন-ফার্স্ট সিঙ্ক্রোনাইজেশন" to "Realtime & offline-first sync across all devices"),
+        StrKey.realtimeConnected to ("রিয়েলটাইম লাইভ" to "Realtime Live"),
+        StrKey.onlineStandby to ("অনলাইন প্রস্তুত" to "Online Ready"),
+        StrKey.offlineQueued to ("অফলাইন (কিউ সক্রিয়)" to "Offline (Queued)"),
+        StrKey.syncingNow to ("সিঙ্ক হচ্ছে..." to "Syncing..."),
+        StrKey.autoSync to ("স্বয়ংক্রিয় অনলাইন সিঙ্ক" to "Auto Online Sync"),
+        StrKey.pushToCloud to ("সব ক্লাউডে পাঠান" to "Push All to Cloud"),
+        StrKey.pullFromCloud to ("ক্লাউড থেকে আনুন" to "Pull from Cloud"),
+        StrKey.lastSynced to ("সর্বশেষ সিঙ্ক" to "Last Synced"),
+        StrKey.neverSynced to ("এখনও সিঙ্ক হয়নি" to "Not synced yet"),
+        StrKey.pendingSync to ("অপেক্ষমাণ পরিবর্তন" to "Pending Changes"),
+        StrKey.verifyCloudSchema to ("সুপাবেজ টেবিল যাচাই" to "Verify Cloud Tables"),
+        StrKey.schemaSqlTitle to ("৩৬০° সুপাবেজ SQL মাইগ্রেশন" to "360° Supabase SQL Migration"),
+        StrKey.viewSqlSchema to ("SQL স্কিমা দেখুন" to "View SQL Schema"),
+        StrKey.copySql to ("SQL কপি করুন" to "Copy SQL"),
+        StrKey.shareSql to ("SQL শেয়ার" to "Share SQL"),
+        StrKey.sqlCopied to ("সুপাবেজ SQL ক্লিপবোর্ডে কপি হয়েছে" to "Supabase SQL copied to clipboard"),
+        StrKey.tablesReady to ("২০টি টেবিল ও রিয়েলটাইম সক্রিয় ✓" to "All 20 tables & Realtime ready ✓"),
+        StrKey.tablesMissing to ("সুপাবেজ টেবিল অনুপস্থিত" to "Missing Supabase tables"),
+        StrKey.secretMissingHint to ("ক্লাউড সিঙ্ক চালু করতে AI Studio Secrets প্যানেলে SUPABASE_ANON_KEY যোগ করুন।" to "Add SUPABASE_ANON_KEY in AI Studio Secrets panel to enable cloud sync."),
+        StrKey.sqlMigrationGuide to ("Supabase Dashboard > SQL Editor-এ নিচের SQL একবার রান করুন যাতে সব ২০টি টেবিল, RLS ও Realtime চালু হয়।" to "Run this SQL once in Supabase Dashboard > SQL Editor to provision all 20 tables, RLS & Realtime.")
     )
 
     fun get(key: StrKey, lang: AppLang): String {

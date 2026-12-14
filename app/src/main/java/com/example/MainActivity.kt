@@ -48,6 +48,9 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
@@ -144,6 +147,7 @@ import com.example.ui.screens.SupplierDuesScreen
 import com.example.ui.screens.UserAccessScreen
 import com.example.ui.screens.userRoleDisplayLabel
 import com.example.ui.theme.FirozaTheme
+import com.example.ui.theme.LocalSemanticColors
 import com.example.util.AlertNotifier
 import com.example.widget.WidgetDeepLinks
 import kotlinx.coroutines.flow.flowOf
@@ -328,6 +332,8 @@ private fun FirozaMainShell(
     var showImeiTracker by remember { mutableStateOf(false) }
 
     val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
+    val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
+    val semantic = LocalSemanticColors.current
 
     val allowedRoutes = remember(user.isAdmin, user.isSuperOrOwner) {
         AppRoute.entries.filter {
@@ -453,6 +459,28 @@ private fun FirozaMainShell(
                             }
                         },
                         actions = {
+                            IconButton(
+                                onClick = {
+                                    if (cloudSyncStatus.configured && cloudSyncStatus.online) {
+                                        viewModel.syncCloudNow(doneMsg)
+                                    } else {
+                                        navigateTo(AppRoute.SETTINGS)
+                                    }
+                                },
+                                modifier = Modifier.testTag("topbar_cloud_sync_btn")
+                            ) {
+                                val icon = when {
+                                    !cloudSyncStatus.configured || !cloudSyncStatus.online -> Icons.Default.CloudOff
+                                    cloudSyncStatus.realtimeConnected -> Icons.Default.CloudDone
+                                    else -> Icons.Default.CloudSync
+                                }
+                                val tint = when {
+                                    !cloudSyncStatus.configured || !cloudSyncStatus.online -> semantic.warning
+                                    cloudSyncStatus.realtimeConnected -> semantic.success
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                                Icon(icon, contentDescription = str(StrKey.cloudSync), tint = tint)
+                            }
                             IconButton(
                                 onClick = { showImeiTracker = true },
                                 modifier = Modifier.testTag("topbar_imei_tracker_btn")
@@ -898,6 +926,7 @@ private fun FirozaMainShell(
                                     overdueDaysThreshold = overdueDays,
                                     alertsEnabled = alertsEnabled,
                                     securitySettings = securitySettings,
+                                    cloudSyncStatus = cloudSyncStatus,
                                     busy = busy,
                                     onSetLang = { viewModel.setLang(it) },
                                     onSaveBusinessInfo = { viewModel.saveBusinessInfo(it) },
@@ -924,6 +953,12 @@ private fun FirozaMainShell(
                                     },
                                     onClearOwnerPin = { viewModel.clearOwnerPin(doneMsg) },
                                     onLockNow = { viewModel.lockAppNow() },
+                                    onSyncCloudNow = { viewModel.syncCloudNow(doneMsg) },
+                                    onPushCloudAll = { viewModel.pushCloudAll(doneMsg) },
+                                    onPullCloudAll = { viewModel.pullCloudAll(doneMsg) },
+                                    onToggleCloudAutoSync = { enabled -> viewModel.setCloudAutoSync(enabled, doneMsg) },
+                                    onVerifyCloudTables = { onRes -> viewModel.checkCloudTables(onRes) },
+                                    onGetMigrationSql = { viewModel.getSupabaseMigrationSql() },
                                     onCreateBackupSnapshot = { onReady -> viewModel.createBackupSnapshot(onReady) },
                                     onExportSafetySnapshot = { onReady -> viewModel.exportSafetySnapshot(onReady) },
                                     onInspectBackupJson = { json -> viewModel.inspectBackupJson(json) },

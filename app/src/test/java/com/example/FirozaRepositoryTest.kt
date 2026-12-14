@@ -3,6 +3,11 @@ package com.example
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.FirozaDatabase
+import com.example.data.remote.CloudSyncTransport
+import com.example.data.remote.RemoteHealthResult
+import com.example.data.remote.RemoteTombstone
+import com.example.data.remote.SupabaseConfig
+import com.example.data.remote.SupabaseSchema
 import com.example.data.repository.FirozaRepository
 import com.example.domain.BatchPurchaseLine
 import com.example.domain.CartLine
@@ -12,6 +17,8 @@ import com.example.domain.RestoreOptions
 import com.example.util.CsvImportHelper
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -632,5 +639,148 @@ class FirozaRepositoryTest {
         assertEquals(insights.damagedQty, snap.damagedQty)
         assertEquals(1, snap.returnedQty)
         assertEquals(1, snap.damagedQty)
+    }
+
+    @Test
+    fun `cloud sync pushes offline mutations, flushes delete tombstones, and merges remote rows`() = runTest {
+        val fakeTransport = FakeCloudSyncTransport()
+        val cloudRepo = FirozaRepository(db, app.preferences, fakeTransport)
+        cloudRepo.ensureSeededAccounts()
+
+        val owner = cloudRepo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        cloudRepo.addProduct(owner.id, "Honor", "X9c", 29990.0, isSmartphone = true)
+        cloudRepo.addExpense(owner.id, "rent", "Showroom Rent", 12000.0, null, "2026-12-10", "Monthly")
+
+        val expense = db.expenseDao().observeAll().first().single()
+        cloudRepo.manageBusinessRecord(owner.id, "expenses", expense.id, "delete", null, "Entered by mistake")
+        assertTrue(db.syncOutboxDao().getAll().any { it.tableName == "expenses" && it.recordId == expense.id })
+
+        // Inject a remote product coming from another device
+        val remoteProdId = "remote-prod-99"
+        fakeTransport.putRemoteRow(
+            "products",
+            JSONObject()
+                .put("id", remoteProdId)
+                .put("name", "Realme")
+                .put("model", "C67")
+                .put("selling_price", 17500.0)
+                .put("cost_price", JSONObject.NULL)
+                .put("is_smartphone", true)
+                .put("stock_qty", 0)
+                .put("low_stock_threshold", 2)
+                .put("created_at", 1733900000000L)
+        )
+
+        val result = cloudRepo.syncWithCloudNow(forceFullPush = true)
+        assertTrue(result.isSuccess)
+
+        // Outbox should be flushed and remote tombstone recorded
+        assertTrue(db.syncOutboxDao().getAll().isEmpty())
+        assertTrue(fakeTransport.deletedRecords.any { it.tableName == "expenses" && it.recordId == expense.id })
+
+        // Local Honor pushed to cloud, remote Realme pulled to Room
+        val remoteProducts = fakeTransport.fetchTableRows("products")
+        val remoteNames = (0 until remoteProducts.length()).map { remoteProducts.getJSONObject(it).getString("name") }
+        assertTrue("Honor" in remoteNames)
+
+        val localProducts = db.productDao().observeAll().first()
+        assertTrue(localProducts.any { it.id == remoteProdId && it.name == "Realme" })
+    }
+
+    @Test
+    fun `new device signIn pulls remote user from Supabase when absent locally`() = runTest {
+        val fakeTransport = FakeCloudSyncTransport()
+        val cloudRepo = FirozaRepository(db, app.preferences, fakeTransport)
+        cloudRepo.ensureSeededAccounts()
+
+        val owner = cloudRepo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        cloudRepo.createSalesman(owner.id, "Cloud SR", "01755667788", "cloudsr@firoza.com", "CloudSrPass#2026")
+        val sr = db.userDao().observeAll().first().first { it.email == "cloudsr@firoza.com" }
+
+        assertTrue(cloudRepo.pushAllLocalToCloud(owner.id).isSuccess)
+
+        // Simulate fresh device where this SR isn't in local Room DB yet
+        cloudRepo.signOut()
+        db.userDao().deleteById(sr.id)
+        assertNull(db.userDao().getByEmail("cloudsr@firoza.com"))
+
+        val signedIn = cloudRepo.signIn("cloudsr@firoza.com", "CloudSrPass#2026")
+        assertEquals(sr.id, signedIn.id)
+        assertEquals("Cloud SR", signedIn.fullName)
+    }
+
+    @Test
+    fun `SupabaseSchema FULL_MIGRATION_SQL provisions all 20 tables and realtime publication`() {
+        assertEquals(20, SupabaseSchema.ALL_REMOTE_TABLES.size)
+        val sql = SupabaseSchema.FULL_MIGRATION_SQL
+        assertTrue(sql.contains("ALTER PUBLICATION supabase_realtime ADD TABLE public.%I"))
+        SupabaseSchema.ALL_REMOTE_TABLES.forEach { table ->
+            assertTrue("Missing CREATE TABLE for $table", sql.contains("CREATE TABLE IF NOT EXISTS public.$table"))
+            assertTrue("Missing realtime array entry for $table", sql.contains("'$table'"))
+        }
+    }
+
+    private class FakeCloudSyncTransport : CloudSyncTransport {
+        override val config = SupabaseConfig(
+            url = "https://ahpcqfelthbusxtevitm.supabase.co",
+            anonKey = "fake_test_anon_key_for_robolectric"
+        )
+        private val tables = linkedMapOf<String, LinkedHashMap<String, JSONObject>>()
+        private var remoteSettings: JSONObject? = null
+        val deletedRecords = mutableListOf<RemoteTombstone>()
+
+        fun putRemoteRow(tableName: String, row: JSONObject) {
+            val pk = SupabaseSchema.TABLE_SPECS_BY_NAME[tableName]?.primaryKey ?: "id"
+            val id = row.getString(pk)
+            tables.getOrPut(tableName) { linkedMapOf() }[id] = JSONObject(row.toString())
+        }
+
+        override suspend fun checkTablesReady(): RemoteHealthResult = RemoteHealthResult(ok = true)
+
+        override suspend fun fetchTableRows(tableName: String): JSONArray {
+            val arr = JSONArray()
+            tables[tableName]?.values?.forEach { arr.put(JSONObject(it.toString())) }
+            return arr
+        }
+
+        override suspend fun upsertRows(tableName: String, conflictColumns: String, rows: JSONArray) {
+            val pk = SupabaseSchema.TABLE_SPECS_BY_NAME[tableName]?.primaryKey ?: "id"
+            val map = tables.getOrPut(tableName) { linkedMapOf() }
+            for (i in 0 until rows.length()) {
+                val obj = rows.getJSONObject(i)
+                val key = obj.optString(pk)
+                if (key.isNotBlank()) {
+                    map[key] = JSONObject(obj.toString())
+                }
+            }
+        }
+
+        override suspend fun deleteRow(tableName: String, primaryKeyColumn: String, recordId: String) {
+            tables[tableName]?.remove(recordId)
+        }
+
+        override suspend fun fetchSettings(): JSONObject? = remoteSettings?.let { JSONObject(it.toString()) }
+
+        override suspend fun upsertSettings(settingsRow: JSONObject) {
+            remoteSettings = JSONObject(settingsRow.toString())
+        }
+
+        override suspend fun fetchDeletedRecords(): List<RemoteTombstone> = deletedRecords.toList()
+
+        override suspend fun insertDeletedRecords(tombstones: List<RemoteTombstone>) {
+            tombstones.forEach { t ->
+                if (deletedRecords.none { it.tableName == t.tableName && it.recordId == t.recordId }) {
+                    deletedRecords.add(t)
+                }
+            }
+        }
+
+        override fun observeRealtimeEvents(
+            onStateChanged: (Boolean) -> Unit,
+            onTableChanged: (String) -> Unit
+        ): AutoCloseable {
+            onStateChanged(true)
+            return AutoCloseable { onStateChanged(false) }
+        }
     }
 }

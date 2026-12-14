@@ -28,9 +28,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SalesReturnEntity::class,
         PurchaseReturnEntity::class,
         RetailerSalesmanAssignmentEntity::class,
-        RetailerApprovalRequestEntity::class
+        RetailerApprovalRequestEntity::class,
+        SyncOutboxEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class FirozaDatabase : RoomDatabase() {
@@ -51,6 +52,7 @@ abstract class FirozaDatabase : RoomDatabase() {
     abstract fun purchaseReturnDao(): PurchaseReturnDao
     abstract fun retailerAssignmentDao(): RetailerAssignmentDao
     abstract fun retailerApprovalDao(): RetailerApprovalDao
+    abstract fun syncOutboxDao(): SyncOutboxDao
 
     companion object {
         @Volatile
@@ -192,13 +194,34 @@ abstract class FirozaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sync_outbox (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        tableName TEXT NOT NULL,
+                        recordId TEXT NOT NULL,
+                        operation TEXT NOT NULL,
+                        payloadJson TEXT NOT NULL DEFAULT '',
+                        createdAt INTEGER NOT NULL,
+                        retryCount INTEGER NOT NULL DEFAULT 0,
+                        lastError TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_sync_outbox_tableName_recordId ON sync_outbox(tableName, recordId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sync_outbox_createdAt ON sync_outbox(createdAt)")
+            }
+        }
+
         fun getInstance(context: Context): FirozaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     FirozaDatabase::class.java,
                     "firoza_enterprise.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

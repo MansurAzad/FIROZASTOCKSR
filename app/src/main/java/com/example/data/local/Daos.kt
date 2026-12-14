@@ -39,6 +39,9 @@ interface UserDao {
     @Query("DELETE FROM users WHERE id != :keepUserId")
     suspend fun deleteOtherUsers(keepUserId: String)
 
+    @Query("DELETE FROM users WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM users")
     suspend fun deleteAll()
 }
@@ -125,6 +128,9 @@ interface ImeiUnitDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(units: List<ImeiUnitEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(units: List<ImeiUnitEntity>)
 
     @Update
     suspend fun update(unit: ImeiUnitEntity)
@@ -333,6 +339,9 @@ interface DealerRiskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllBlocks(blocks: List<DealerBlockEntity>)
 
+    @Query("DELETE FROM dealer_blocks WHERE retailerId = :retailerId")
+    suspend fun deleteBlockByRetailer(retailerId: String)
+
     @Query("DELETE FROM dealer_blocks")
     suspend fun deleteAllBlocks()
 
@@ -344,6 +353,9 @@ interface DealerRiskDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAssessments(items: List<DealerRiskAssessmentEntity>)
+
+    @Query("DELETE FROM dealer_risk_assessments WHERE retailerId = :retailerId")
+    suspend fun deleteAssessmentByRetailer(retailerId: String)
 
     @Query("DELETE FROM dealer_risk_assessments")
     suspend fun deleteAllAssessments()
@@ -365,6 +377,9 @@ interface AuditAndExportDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllAudit(entries: List<BusinessAuditEntity>)
+
+    @Query("DELETE FROM business_audit WHERE id = :id")
+    suspend fun deleteAuditById(id: String)
 
     @Query("DELETE FROM business_audit")
     suspend fun deleteAllAudit()
@@ -513,9 +528,39 @@ interface RetailerApprovalDao {
     @Update
     suspend fun update(item: RetailerApprovalRequestEntity)
 
+    @Query("DELETE FROM retailer_approval_requests WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM retailer_approval_requests WHERE retailerId = :retailerId")
     suspend fun deleteByRetailer(retailerId: String)
 
     @Query("DELETE FROM retailer_approval_requests")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface SyncOutboxDao {
+    @Query("SELECT * FROM sync_outbox ORDER BY createdAt ASC")
+    suspend fun getAll(): List<SyncOutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM sync_outbox")
+    fun observeCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM sync_outbox")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: SyncOutboxEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<SyncOutboxEntity>)
+
+    @Query("DELETE FROM sync_outbox WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
+    @Query("DELETE FROM sync_outbox WHERE tableName = :tableName AND recordId = :recordId")
+    suspend fun deleteByTableAndRecord(tableName: String, recordId: String)
+
+    @Query("DELETE FROM sync_outbox")
     suspend fun deleteAll()
 }

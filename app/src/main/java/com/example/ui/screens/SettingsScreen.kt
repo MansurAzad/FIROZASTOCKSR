@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
@@ -66,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -82,10 +94,12 @@ import com.example.data.local.SalesReturnEntity
 import com.example.data.local.StockMovementEntity
 import com.example.data.local.StockReceiptEntity
 import com.example.data.local.SupplierPaymentEntity
+import com.example.data.remote.RemoteHealthResult
 import com.example.data.repository.FirozaRepository
 import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
 import com.example.domain.BusinessInfo
+import com.example.domain.CloudSyncStatus
 import com.example.domain.CurrentUser
 import com.example.domain.LastBackupMeta
 import com.example.domain.RecordUpdateValues
@@ -154,6 +168,7 @@ fun SettingsScreen(
     overdueDaysThreshold: Int = 30,
     alertsEnabled: Boolean = true,
     securitySettings: SecuritySettings = SecuritySettings(),
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
     busy: Boolean,
     onSetLang: (AppLang) -> Unit,
     onSaveBusinessInfo: (BusinessInfo) -> Unit,
@@ -165,6 +180,12 @@ fun SettingsScreen(
     onSetPinLockOnLaunch: (Boolean) -> Unit = {},
     onClearOwnerPin: () -> Unit = {},
     onLockNow: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onPushCloudAll: () -> Unit = {},
+    onPullCloudAll: () -> Unit = {},
+    onToggleCloudAutoSync: (Boolean) -> Unit = {},
+    onVerifyCloudTables: ((RemoteHealthResult) -> Unit) -> Unit = {},
+    onGetMigrationSql: () -> String = { "" },
     onCreateBackupSnapshot: ((BackupSummary) -> Unit) -> Unit,
     onExportSafetySnapshot: ((BackupSummary) -> Unit) -> Unit,
     onInspectBackupJson: (String) -> BackupPreviewInfo,
@@ -200,6 +221,8 @@ fun SettingsScreen(
     var resetPhrase by remember { mutableStateOf("") }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showRollbackConfirmDialog by remember { mutableStateOf(false) }
+    var showSqlMigrationDialog by remember { mutableStateOf(false) }
+    var remoteHealthNote by remember { mutableStateOf<String?>(null) }
 
     var activeCorrTab by remember { mutableStateOf("sales") }
     var corrQuery by remember { mutableStateOf("") }
@@ -317,13 +340,260 @@ fun SettingsScreen(
                 }
             }
 
-            // Local storage status
-            FirozaSectionCard(title = str(StrKey.localData)) {
-                Text(
-                    text = str(StrKey.localStorageNotice),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            // 360° Supabase Cloud & Online Real-Time Sync
+            FirozaSectionCard(title = str(StrKey.cloudSync)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val syncIcon = when {
+                                !cloudSyncStatus.configured || !cloudSyncStatus.online -> Icons.Default.CloudOff
+                                cloudSyncStatus.realtimeConnected -> Icons.Default.CloudDone
+                                else -> Icons.Default.CloudSync
+                            }
+                            val syncTint = when {
+                                !cloudSyncStatus.configured || !cloudSyncStatus.online -> semantic.warning
+                                cloudSyncStatus.realtimeConnected -> semantic.success
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                            Icon(syncIcon, contentDescription = null, tint = syncTint)
+                            Column {
+                                Text(
+                                    text = str(StrKey.cloudSyncDesc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (cloudSyncStatus.supabaseUrl.isNotBlank()) {
+                                    Text(
+                                        text = cloudSyncStatus.supabaseUrl.removePrefix("https://"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        val (pillText, pillBg, pillFg) = when {
+                            !cloudSyncStatus.configured -> Triple(
+                                if (bn) "কী অনুপস্থিত" else "Key Missing",
+                                semantic.warningContainer,
+                                semantic.warning
+                            )
+                            cloudSyncStatus.syncing -> Triple(
+                                str(StrKey.syncingNow),
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            cloudSyncStatus.realtimeConnected -> Triple(
+                                str(StrKey.realtimeConnected),
+                                semantic.successContainer,
+                                semantic.success
+                            )
+                            cloudSyncStatus.online -> Triple(
+                                str(StrKey.onlineStandby),
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            else -> Triple(
+                                str(StrKey.offlineQueued),
+                                semantic.warningContainer,
+                                semantic.warning
+                            )
+                        }
+                        StatusPill(text = pillText, containerColor = pillBg, contentColor = pillFg)
+                    }
+
+                    if (!cloudSyncStatus.configured) {
+                        Surface(
+                            shape = FirozaFieldShape,
+                            color = semantic.warningContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = str(StrKey.secretMissingHint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.warning,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BackupCountBadge(str(StrKey.pendingSync), cloudSyncStatus.pendingCount)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = "${str(StrKey.lastSynced)}: " +
+                                    (cloudSyncStatus.lastSyncAt?.let { Formatters.formatDateTime(it) } ?: str(StrKey.neverSynced)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        if (cloudSyncStatus.remoteTablesReady == true) {
+                            StatusPill(
+                                text = str(StrKey.tablesReady),
+                                containerColor = semantic.successContainer,
+                                contentColor = semantic.success
+                            )
+                        }
+                    }
+
+                    val displayErr = remoteHealthNote ?: cloudSyncStatus.lastError
+                    if (!displayErr.isNullOrBlank() && cloudSyncStatus.remoteTablesReady != true) {
+                        Surface(
+                            shape = FirozaFieldShape,
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = displayErr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = str(StrKey.autoSync),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = cloudSyncStatus.autoSyncEnabled,
+                            onCheckedChange = onToggleCloudAutoSync,
+                            modifier = Modifier.testTag("settings_cloud_auto_sync_switch")
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            remoteHealthNote = null
+                            onSyncCloudNow()
+                        },
+                        enabled = !busy && cloudSyncStatus.configured,
+                        shape = FirozaButtonShape,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_cloud_sync_now_btn")
+                    ) {
+                        Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(str(StrKey.syncNow))
+                    }
+
+                    if (user.isSuperOrOwner) {
+                        FirozaResponsivePair(
+                            spacing = 8.dp,
+                            first = { mod ->
+                                OutlinedButton(
+                                    onClick = {
+                                        remoteHealthNote = null
+                                        onPushCloudAll()
+                                    },
+                                    enabled = !busy && cloudSyncStatus.configured,
+                                    shape = FirozaButtonShape,
+                                    modifier = mod.heightIn(min = 48.dp).testTag("settings_cloud_push_all_btn")
+                                ) {
+                                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(str(StrKey.pushToCloud), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                            second = { mod ->
+                                OutlinedButton(
+                                    onClick = {
+                                        remoteHealthNote = null
+                                        onPullCloudAll()
+                                    },
+                                    enabled = !busy && cloudSyncStatus.configured,
+                                    shape = FirozaButtonShape,
+                                    modifier = mod.heightIn(min = 48.dp).testTag("settings_cloud_pull_all_btn")
+                                ) {
+                                    Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(str(StrKey.pullFromCloud), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        )
+
+                        val readyToast = str(StrKey.tablesReady)
+                        val missingPrefix = str(StrKey.tablesMissing)
+                        FirozaResponsivePair(
+                            spacing = 8.dp,
+                            first = { mod ->
+                                OutlinedButton(
+                                    onClick = {
+                                        onVerifyCloudTables { res ->
+                                            if (res.ok) {
+                                                remoteHealthNote = null
+                                                onShowToast(readyToast)
+                                            } else {
+                                                val msg = buildString {
+                                                    append(missingPrefix)
+                                                    if (res.missingTables.isNotEmpty()) {
+                                                        append(": ")
+                                                        append(res.missingTables.joinToString(", "))
+                                                    }
+                                                    if (!res.error.isNullOrBlank()) {
+                                                        append(" (")
+                                                        append(res.error)
+                                                        append(")")
+                                                    }
+                                                }
+                                                remoteHealthNote = msg
+                                                onShowToast(msg)
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy && cloudSyncStatus.configured,
+                                    shape = FirozaButtonShape,
+                                    modifier = mod.heightIn(min = 48.dp).testTag("settings_cloud_verify_btn")
+                                ) {
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(str(StrKey.verifyCloudSchema), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                            second = { mod ->
+                                OutlinedButton(
+                                    onClick = { showSqlMigrationDialog = true },
+                                    shape = FirozaButtonShape,
+                                    modifier = mod.heightIn(min = 48.dp).testTag("settings_cloud_sql_btn")
+                                ) {
+                                    Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(str(StrKey.viewSqlSchema), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        )
+                    }
+                }
             }
 
             // 5 Home Screen Widgets
@@ -1524,6 +1794,70 @@ fun SettingsScreen(
                 text = str(StrKey.safetyRollbackDesc),
                 style = MaterialTheme.typography.bodyMedium
             )
+        }
+    }
+
+    if (showSqlMigrationDialog) {
+        val sqlText = remember { onGetMigrationSql() }
+        val copiedMsg = str(StrKey.sqlCopied)
+        FirozaFormDialog(
+            title = str(StrKey.schemaSqlTitle),
+            onDismissRequest = { showSqlMigrationDialog = false },
+            actions = {
+                OutlinedButton(
+                    onClick = {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Firoza Enterprise 360 Supabase Migration SQL")
+                            putExtra(Intent.EXTRA_TEXT, sqlText)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, null))
+                    },
+                    shape = FirozaButtonShape,
+                    modifier = Modifier.testTag("settings_share_sql_btn")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(str(StrKey.shareSql))
+                }
+                Button(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Firoza Supabase SQL", sqlText))
+                        onShowToast(copiedMsg)
+                    },
+                    shape = FirozaButtonShape,
+                    modifier = Modifier.testTag("settings_copy_sql_btn")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(str(StrKey.copySql))
+                }
+            }
+        ) {
+            Text(
+                text = str(StrKey.sqlMigrationGuide),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Surface(
+                shape = FirozaCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = sqlText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    )
+                }
+            }
         }
     }
 }

@@ -19,6 +19,7 @@ import com.example.data.local.StockMovementEntity
 import com.example.data.local.StockReceiptEntity
 import com.example.data.local.SupplierPaymentEntity
 import com.example.data.local.UserEntity
+import com.example.data.remote.RemoteHealthResult
 import com.example.data.repository.FirozaRepository
 import com.example.domain.ActionPermissions
 import com.example.domain.BackupPreviewInfo
@@ -26,6 +27,7 @@ import com.example.domain.BackupSummary
 import com.example.domain.BatchPurchaseLine
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
+import com.example.domain.CloudSyncStatus
 import com.example.domain.CurrentUser
 import com.example.domain.DashboardInsights
 import com.example.domain.DealerRiskRow
@@ -186,6 +188,10 @@ class MainViewModel(
 
     val securitySettings: StateFlow<SecuritySettings> = repo.securitySettingsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), SecuritySettings()
+    )
+
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = repo.cloudSyncStatusFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), repo.cloudSyncStatusFlow.value
     )
 
     private val _pinUnlocked = MutableStateFlow(true)
@@ -810,6 +816,47 @@ class MainViewModel(
             repo.rollbackToLastSafetySnapshot(actorId)
         }
     }
+
+    fun syncCloudNow(successMsg: String = "", onDone: () -> Unit = {}) {
+        runAction(successMsg, onDone) {
+            repo.syncWithCloudNow().getOrThrow()
+        }
+    }
+
+    fun pushCloudAll(successMsg: String = "", onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.pushAllLocalToCloud(actorId).getOrThrow()
+        }
+    }
+
+    fun pullCloudAll(successMsg: String = "", onDone: () -> Unit = {}) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.pullAllCloudToLocal(actorId).getOrThrow()
+        }
+    }
+
+    fun setCloudAutoSync(enabled: Boolean, successMsg: String = "") {
+        runAction(successMsg) {
+            repo.setCloudAutoSyncEnabled(enabled)
+        }
+    }
+
+    fun checkCloudTables(onResult: (RemoteHealthResult) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                onResult(repo.checkCloudTablesHealth())
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Cloud check failed", true))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun getSupabaseMigrationSql(): String = repo.getSupabaseMigrationSql()
 
     fun showMessage(message: String, isError: Boolean = false) {
         viewModelScope.launch {
