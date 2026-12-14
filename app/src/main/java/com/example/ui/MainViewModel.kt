@@ -49,6 +49,7 @@ import com.example.domain.SalesReturnHistoryRow
 import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanSummaryData
 import com.example.domain.SecuritySettings
+import com.example.domain.SrBrandSalesAnalyticsRow
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
 import com.example.i18n.AppLang
@@ -217,6 +218,9 @@ class MainViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val salesmanDashboardRows: StateFlow<List<SalesmanDashboardRow>> = repo.observeSalesmanDashboardRows()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val srBrandSalesAnalytics: StateFlow<List<SrBrandSalesAnalyticsRow>> = repo.observeSrBrandSalesAnalytics()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val retailerBalances: StateFlow<List<RetailerBalanceRow>> = currentUser.flatMapLatest { user ->

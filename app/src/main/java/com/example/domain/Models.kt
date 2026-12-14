@@ -172,6 +172,20 @@ data class SalesmanDashboardRow(
     val cashInHand: Double
 )
 
+data class SrBrandSalesAnalyticsRow(
+    val salesmanId: String,
+    val salesmanName: String,
+    val totalSales: Double,
+    val paidAtSale: Double,
+    val dueCollected: Double,
+    val totalCollected: Double,
+    val deposited: Double,
+    val cashInHand: Double,
+    val outstandingDue: Double,
+    val brandSales: Map<String, Double>,
+    val totalUnitsSold: Int
+)
+
 data class ProductStockRow(
     val id: String,
     val name: String,

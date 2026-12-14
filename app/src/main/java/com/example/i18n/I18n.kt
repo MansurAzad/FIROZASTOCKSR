@@ -468,7 +468,18 @@ enum class StrKey {
     tablesReady,
     tablesMissing,
     secretMissingHint,
-    sqlMigrationGuide
+    sqlMigrationGuide,
+    syncMonitorTitle,
+    syncQueueLabel,
+    realtimeStatusLabel,
+    openSyncSettings,
+    srBrandAnalyticsTitle,
+    brandMixTab,
+    collectionsTab,
+    collectionRateLabel,
+    dueRecoveredLabel,
+    unitsSoldLabel,
+    tapBarToInspect
 }
 
 object I18nDict {
@@ -1012,7 +1023,18 @@ object I18nDict {
         StrKey.tablesReady to ("২০টি টেবিল ও রিয়েলটাইম সক্রিয় ✓" to "All 20 tables & Realtime ready ✓"),
         StrKey.tablesMissing to ("সুপাবেজ টেবিল অনুপস্থিত" to "Missing Supabase tables"),
         StrKey.secretMissingHint to ("ক্লাউড সিঙ্ক চালু করতে AI Studio Secrets প্যানেলে SUPABASE_ANON_KEY যোগ করুন।" to "Add SUPABASE_ANON_KEY in AI Studio Secrets panel to enable cloud sync."),
-        StrKey.sqlMigrationGuide to ("Supabase Dashboard > SQL Editor-এ নিচের SQL একবার রান করুন যাতে সব ২০টি টেবিল, RLS ও Realtime চালু হয়।" to "Run this SQL once in Supabase Dashboard > SQL Editor to provision all 20 tables, RLS & Realtime.")
+        StrKey.sqlMigrationGuide to ("Supabase Dashboard > SQL Editor-এ নিচের SQL একবার রান করুন যাতে সব ২০টি টেবিল, RLS ও Realtime চালু হয়।" to "Run this SQL once in Supabase Dashboard > SQL Editor to provision all 20 tables, RLS & Realtime."),
+        StrKey.syncMonitorTitle to ("সুপাবেজ রিয়েলটাইম মনিটর" to "Supabase Realtime Monitor"),
+        StrKey.syncQueueLabel to ("সিঙ্ক কিউ" to "Sync Queue"),
+        StrKey.realtimeStatusLabel to ("রিয়েলটাইম সংযোগ" to "Realtime Link"),
+        StrKey.openSyncSettings to ("সিঙ্ক সেটিংস" to "Sync Settings"),
+        StrKey.srBrandAnalyticsTitle to ("SR-ভিত্তিক ব্র্যান্ড বিক্রি ও আদায় বিশ্লেষণ" to "SR Brand Sales & Collection Analytics"),
+        StrKey.brandMixTab to ("ব্র্যান্ড বিক্রি" to "Brand Mix"),
+        StrKey.collectionsTab to ("বিক্রি বনাম আদায়" to "Sales vs Collection"),
+        StrKey.collectionRateLabel to ("আদায়ের হার" to "Collection Rate"),
+        StrKey.dueRecoveredLabel to ("বাকি আদায়" to "Due Recovered"),
+        StrKey.unitsSoldLabel to ("বিক্রিত পিস" to "Units Sold"),
+        StrKey.tapBarToInspect to ("বিস্তারিত দেখতে যেকোনো SR বারে ট্যাপ করুন" to "Tap any SR bar to inspect breakdown")
     )
 
     fun get(key: StrKey, lang: AppLang): String {

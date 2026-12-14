@@ -58,3 +58,29 @@ val DarkInk = Color(0xFFF2F6FA)
 val DarkMutedInk = Color(0xFF9FB2C4)
 val DarkBorder = Color(0xFF2F4559)
 val DarkBorderSubtle = Color(0xFF243748)
+
+val ChartSeriesLight = listOf(
+    Color(0xFF0F766E), // Teal
+    Color(0xFFD99B26), // Warm Gold
+    Color(0xFF2563EB), // Cobalt Blue
+    Color(0xFF7C3AED), // Indigo Violet
+    Color(0xFFDB2777), // Rose
+    Color(0xFFEA580C), // Burnt Orange
+    Color(0xFF059669), // Emerald
+    Color(0xFF0891B2), // Cyan
+    Color(0xFF4F46E5), // Royal Blue
+    Color(0xFF64748B)  // Slate
+)
+
+val ChartSeriesDark = listOf(
+    Color(0xFF4FD1C5), // Bright Teal
+    Color(0xFFF3BA4B), // Bright Gold
+    Color(0xFF60A5FA), // Sky Blue
+    Color(0xFFA78BFA), // Soft Violet
+    Color(0xFFF472B6), // Soft Rose
+    Color(0xFFFB923C), // Soft Orange
+    Color(0xFF34D399), // Mint Emerald
+    Color(0xFF22D3EE), // Bright Cyan
+    Color(0xFF818CF8), // Periwinkle
+    Color(0xFF94A3B8)  // Cool Slate
+)

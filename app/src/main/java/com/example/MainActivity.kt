@@ -579,6 +579,7 @@ private fun FirozaMainShell(
                                 val dashboardInsights by viewModel.dashboardInsights.collectAsStateWithLifecycle()
                                 val salesmanRows by viewModel.salesmanDashboardRows.collectAsStateWithLifecycle()
                                 val dealerRisks by viewModel.dealerRisks.collectAsStateWithLifecycle()
+                                val srBrandAnalytics by viewModel.srBrandSalesAnalytics.collectAsStateWithLifecycle()
                                 val selfSummary by remember(user.id, user.isAdmin) {
                                     if (user.isAdmin) flowOf(null) else viewModel.observeSalesmanSummary(user.id)
                                 }.collectAsState(initial = null)
@@ -590,6 +591,8 @@ private fun FirozaMainShell(
                                     salesmanRows = salesmanRows,
                                     selfSummary = selfSummary,
                                     dealerRisks = dealerRisks,
+                                    cloudSyncStatus = cloudSyncStatus,
+                                    srBrandAnalytics = srBrandAnalytics,
                                     busy = busy,
                                     onAssessRisk = { viewModel.assessDealerRisk(doneMsg) },
                                     onSetDealerBlock = { id, blocked -> viewModel.setDealerBlock(id, blocked, doneMsg) },
@@ -618,6 +621,13 @@ private fun FirozaMainShell(
                                         navigateTo(AppRoute.EXPENSES)
                                     },
                                     onOpenImeiTracker = { showImeiTracker = true },
+                                    onSyncCloudNow = { viewModel.syncCloudNow(doneMsg) },
+                                    onVerifyCloudTables = {
+                                        viewModel.checkCloudTables { res ->
+                                            viewModel.showMessage(if (res.ok) "All cloud tables verified ready" else "Missing: ${res.missingTables.joinToString()}")
+                                        }
+                                    },
+                                    onOpenSyncSettings = { navigateTo(AppRoute.SETTINGS) },
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }

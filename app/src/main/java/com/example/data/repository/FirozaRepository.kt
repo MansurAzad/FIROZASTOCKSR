@@ -2127,6 +2127,94 @@ class FirozaRepository(
         }.flowOn(Dispatchers.Default).distinctUntilChanged()
     }
 
+    fun observeSrBrandSalesAnalytics(): Flow<List<com.example.domain.SrBrandSalesAnalyticsRow>> {
+        val core = combine(
+            allUsersFlow,
+            allSalesFlow,
+            allMovementsFlow,
+            allProductsFlow,
+            allRetailerPaymentsFlow
+        ) { users, sales, movements, products, payments ->
+            FiveTuple(users, sales, movements, products, payments)
+        }
+        return combine(core, allDepositsFlow, allSalesReturnsFlow) { tuple, deposits, salesReturns ->
+            val users = tuple.a
+            val sales = tuple.b
+            val movements = tuple.c
+            val prodMap = tuple.d.associateBy { it.id }
+            val payments = tuple.e
+            val userById = users.associateBy { it.id }
+
+            val movesBySale = movements
+                .filter { it.kind == "sale" && it.saleId != null }
+                .groupBy { it.saleId!! }
+
+            val candidateSrIds = linkedSetOf<String>()
+            users.filter { it.role == "salesman" }.forEach { candidateSrIds += it.id }
+            sales.forEach { candidateSrIds += it.salesmanId }
+            payments.forEach { candidateSrIds += it.salesmanId }
+
+            candidateSrIds.mapNotNull { srId ->
+                val user = userById[srId] ?: return@mapNotNull null
+                val sSales = sales.filter { it.salesmanId == srId }
+                val sPayments = payments.filter { it.salesmanId == srId }
+                val sDeposits = deposits.filter { it.salesmanId == srId }
+                val sReturns = salesReturns.filter { it.salesmanId == srId && it.resolution != "replaced" }
+
+                val brandMap = linkedMapOf<String, Double>()
+                var unitsSold = 0
+                for (sale in sSales) {
+                    val sMoves = movesBySale[sale.id].orEmpty()
+                    val grossByBrand = linkedMapOf<String, Double>()
+                    for (m in sMoves) {
+                        unitsSold += m.qty
+                        val brand = inferProductBrand(prodMap[m.productId]?.name.orEmpty())
+                        val lineVal = (m.qty * m.unitPrice).coerceAtLeast(0.0)
+                        grossByBrand[brand] = (grossByBrand[brand] ?: 0.0) + lineVal
+                    }
+                    if (grossByBrand.isEmpty()) {
+                        grossByBrand["Other"] = sale.total.coerceAtLeast(1.0)
+                    }
+                    val totalWeight = grossByBrand.values.sum().coerceAtLeast(1.0)
+                    for ((brand, weight) in grossByBrand) {
+                        val allocated = sale.total * (weight / totalWeight)
+                        brandMap[brand] = (brandMap[brand] ?: 0.0) + allocated
+                    }
+                }
+                val sortedBrands = brandMap.entries
+                    .filter { it.value > 0.0 }
+                    .sortedByDescending { it.value }
+                    .associate { it.key to it.value }
+
+                val totalSales = sSales.sumOf { it.total }
+                val paidAtSale = sSales.sumOf { it.paid }
+                val dueCollected = sPayments.sumOf { it.amount }
+                val totalCollected = paidAtSale + dueCollected
+                val deposited = sDeposits.sumOf { it.amount }
+                val cashInHand = totalCollected - deposited
+                val outstandingDue = (totalSales - totalCollected - sReturns.sumOf { it.refundAmount }).coerceAtLeast(0.0)
+
+                com.example.domain.SrBrandSalesAnalyticsRow(
+                    salesmanId = srId,
+                    salesmanName = user.fullName,
+                    totalSales = totalSales,
+                    paidAtSale = paidAtSale,
+                    dueCollected = dueCollected,
+                    totalCollected = totalCollected,
+                    deposited = deposited,
+                    cashInHand = cashInHand,
+                    outstandingDue = outstandingDue,
+                    brandSales = sortedBrands,
+                    totalUnitsSold = unitsSold
+                )
+            }.sortedWith(
+                compareByDescending<com.example.domain.SrBrandSalesAnalyticsRow> { it.totalSales }
+                    .thenByDescending { it.totalCollected }
+                    .thenBy { it.salesmanName.lowercase() }
+            )
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
     fun observeSalesmanSummary(salesmanId: String): Flow<SalesmanSummaryData> {
         val core = combine(
             allProductsFlow,

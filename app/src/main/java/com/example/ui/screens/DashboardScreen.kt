@@ -61,11 +61,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.BusinessInfo
+import com.example.domain.CloudSyncStatus
 import com.example.domain.CurrentUser
 import com.example.domain.DashboardInsights
 import com.example.domain.DealerRiskRow
 import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanSummaryData
+import com.example.domain.SrBrandSalesAnalyticsRow
 import com.example.i18n.LocalAppLang
 import com.example.i18n.StrKey
 import com.example.i18n.str
@@ -76,8 +78,10 @@ import com.example.ui.components.FirozaCardShape
 import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.QuickActionPill
 import com.example.ui.components.SalesmanSummaryView
+import com.example.ui.components.SrBrandSalesAnalyticsCard
 import com.example.ui.components.StatCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.SupabaseSyncMonitorCard
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
@@ -99,6 +103,8 @@ fun DashboardScreen(
     salesmanRows: List<SalesmanDashboardRow>,
     selfSummary: SalesmanSummaryData?,
     dealerRisks: List<DealerRiskRow>,
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
+    srBrandAnalytics: List<SrBrandSalesAnalyticsRow> = emptyList(),
     busy: Boolean,
     onAssessRisk: () -> Unit,
     onSetDealerBlock: (String, Boolean) -> Unit,
@@ -111,6 +117,9 @@ fun DashboardScreen(
     onNavigateToSupplierDues: () -> Unit,
     onNavigateToExpenses: () -> Unit = {},
     onOpenImeiTracker: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onVerifyCloudTables: () -> Unit = {},
+    onOpenSyncSettings: () -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -529,6 +538,24 @@ fun DashboardScreen(
             }
 
             if (user.isAdmin) {
+                item(key = "supabase_sync_monitor") {
+                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                        SupabaseSyncMonitorCard(
+                            status = cloudSyncStatus,
+                            busy = busy,
+                            onSyncNow = onSyncCloudNow,
+                            onVerifyTables = onVerifyCloudTables,
+                            onOpenSyncSettings = onOpenSyncSettings
+                        )
+                    }
+                }
+
+                item(key = "sr_brand_analytics") {
+                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                        SrBrandSalesAnalyticsCard(rows = srBrandAnalytics)
+                    }
+                }
+
                 item(key = "dealer_risk") {
                     Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
                         DealerRiskSection(

@@ -11,14 +11,18 @@ import com.example.data.local.RetailerApprovalRequestEntity
 import com.example.data.local.UserEntity
 import com.example.domain.ActionPermissions
 import com.example.domain.BusinessInfo
+import com.example.domain.CloudSyncStatus
 import com.example.domain.CurrentUser
 import com.example.domain.GroupedDueSummaryRow
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerSalesmanBreakdown
 import com.example.domain.SalesReturnHistoryRow
+import com.example.domain.SrBrandSalesAnalyticsRow
 import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
 import com.example.ui.components.PinLockOverlay
+import com.example.ui.components.SrBrandSalesAnalyticsCard
+import com.example.ui.components.SupabaseSyncMonitorCard
 import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.RetailersScreen
 import com.example.ui.screens.UserAccessScreen
@@ -329,5 +333,72 @@ class FirozaUiRobolectricTest {
 
         assertEquals("req-1", approvedRequestId)
         assertTrue(approvedFlag)
+    }
+
+    @Test
+    fun `supabase sync monitor card displays realtime status and triggers actions`() {
+        var syncCalled = false
+        var verifyCalled = false
+        val status = CloudSyncStatus(
+            configured = true,
+            online = true,
+            realtimeConnected = true,
+            pendingCount = 3,
+            remoteTablesReady = true
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLang provides AppLang.EN) {
+                FirozaTheme {
+                    SupabaseSyncMonitorCard(
+                        status = status,
+                        busy = false,
+                        onSyncNow = { syncCalled = true },
+                        onVerifyTables = { verifyCalled = true },
+                        onOpenSyncSettings = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("dashboard_sync_now_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(syncCalled)
+
+        composeRule.onNodeWithTag("dashboard_verify_tables_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(verifyCalled)
+    }
+
+    @Test
+    fun `sr brand sales analytics card displays SR rows and toggles tabs`() {
+        val row = SrBrandSalesAnalyticsRow(
+            salesmanId = "sr-1",
+            salesmanName = "Karim SR",
+            totalSales = 45000.0,
+            paidAtSale = 15000.0,
+            dueCollected = 5000.0,
+            totalCollected = 20000.0,
+            deposited = 18000.0,
+            cashInHand = 2000.0,
+            outstandingDue = 25000.0,
+            brandSales = mapOf("Itel" to 25000.0, "Tecno" to 20000.0),
+            totalUnitsSold = 3
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLang provides AppLang.EN) {
+                FirozaTheme {
+                    SrBrandSalesAnalyticsCard(rows = listOf(row))
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("analytics_mode_collection_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("analytics_mode_brand_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("analytics_sr_pill_sr-1").performClick()
+        composeRule.waitForIdle()
     }
 }
