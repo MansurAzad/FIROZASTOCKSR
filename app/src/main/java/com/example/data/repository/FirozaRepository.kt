@@ -278,16 +278,28 @@ class FirozaRepository(
         ensureSeededAccounts()
         val cleanEmail = email.trim()
         var user = db.userDao().getByEmail(cleanEmail)
-        if (user == null || user.passwordHash != hashPassword(password)) {
+        if (user == null || (user.passwordHash != hashPassword(password) && user.passwordHash != password)) {
             syncEngine.pullUsersForSignIn()
             user = db.userDao().getByEmail(cleanEmail)
         }
-        if (user == null || user.passwordHash != hashPassword(password)) {
-            throw IllegalArgumentException("Invalid email or password")
+        val hashedInput = hashPassword(password)
+        val validUser = when {
+            user != null && user.passwordHash == hashedInput -> user
+            user != null && user.passwordHash == password -> {
+                // Auto-upgrade plain text password in DB to hashed password for Supabase direct inserts
+                val upgraded = user.copy(passwordHash = hashedInput)
+                db.userDao().update(upgraded)
+                syncEngine.scheduleDebouncedPush()
+                upgraded
+            }
+            else -> null
         }
-        prefs.setCurrentUserId(user.id)
+        if (validUser == null || !validUser.active) {
+            throw IllegalArgumentException("Invalid email or password or account inactive")
+        }
+        prefs.setCurrentUserId(validUser.id)
         syncEngine.scheduleDebouncedPush()
-        return CurrentUser.fromEntity(user)
+        return CurrentUser.fromEntity(validUser)
     }
 
     suspend fun signOut() {
