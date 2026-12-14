@@ -377,6 +377,9 @@ interface AuditAndExportDao {
 
     @Query("SELECT * FROM business_exports WHERE id = :id LIMIT 1")
     suspend fun getExportById(id: String): BusinessExportEntity?
+
+    @Query("DELETE FROM business_exports WHERE id != :keepId")
+    suspend fun deleteExportsExcept(keepId: String)
 }
 
 @Dao
@@ -451,5 +454,68 @@ interface PurchaseReturnDao {
     suspend fun deleteById(id: String)
 
     @Query("DELETE FROM purchase_returns")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface RetailerAssignmentDao {
+    @Query("SELECT * FROM retailer_salesman_assignments ORDER BY createdAt ASC, id ASC")
+    fun observeAll(): Flow<List<RetailerSalesmanAssignmentEntity>>
+
+    @Query("SELECT * FROM retailer_salesman_assignments ORDER BY id ASC")
+    suspend fun getAll(): List<RetailerSalesmanAssignmentEntity>
+
+    @Query("SELECT * FROM retailer_salesman_assignments WHERE retailerId = :retailerId ORDER BY createdAt ASC")
+    suspend fun getForRetailer(retailerId: String): List<RetailerSalesmanAssignmentEntity>
+
+    @Query("SELECT * FROM retailer_salesman_assignments WHERE salesmanId = :salesmanId AND active = 1")
+    suspend fun getActiveForSalesman(salesmanId: String): List<RetailerSalesmanAssignmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: RetailerSalesmanAssignmentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<RetailerSalesmanAssignmentEntity>)
+
+    @Update
+    suspend fun update(item: RetailerSalesmanAssignmentEntity)
+
+    @Query("DELETE FROM retailer_salesman_assignments WHERE retailerId = :retailerId")
+    suspend fun deleteByRetailer(retailerId: String)
+
+    @Query("DELETE FROM retailer_salesman_assignments WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM retailer_salesman_assignments")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface RetailerApprovalDao {
+    @Query("SELECT * FROM retailer_approval_requests ORDER BY createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<RetailerApprovalRequestEntity>>
+
+    @Query("SELECT * FROM retailer_approval_requests ORDER BY id ASC")
+    suspend fun getAll(): List<RetailerApprovalRequestEntity>
+
+    @Query("SELECT * FROM retailer_approval_requests WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): RetailerApprovalRequestEntity?
+
+    @Query("SELECT * FROM retailer_approval_requests WHERE retailerId = :retailerId AND status = 'pending' ORDER BY createdAt DESC")
+    suspend fun getPendingForRetailer(retailerId: String): List<RetailerApprovalRequestEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: RetailerApprovalRequestEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<RetailerApprovalRequestEntity>)
+
+    @Update
+    suspend fun update(item: RetailerApprovalRequestEntity)
+
+    @Query("DELETE FROM retailer_approval_requests WHERE retailerId = :retailerId")
+    suspend fun deleteByRetailer(retailerId: String)
+
+    @Query("DELETE FROM retailer_approval_requests")
     suspend fun deleteAll()
 }

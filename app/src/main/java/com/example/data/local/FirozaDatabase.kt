@@ -26,9 +26,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BusinessExportEntity::class,
         ExpenseEntity::class,
         SalesReturnEntity::class,
-        PurchaseReturnEntity::class
+        PurchaseReturnEntity::class,
+        RetailerSalesmanAssignmentEntity::class,
+        RetailerApprovalRequestEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class FirozaDatabase : RoomDatabase() {
@@ -47,6 +49,8 @@ abstract class FirozaDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
     abstract fun salesReturnDao(): SalesReturnDao
     abstract fun purchaseReturnDao(): PurchaseReturnDao
+    abstract fun retailerAssignmentDao(): RetailerAssignmentDao
+    abstract fun retailerApprovalDao(): RetailerApprovalDao
 
     companion object {
         @Volatile
@@ -124,13 +128,77 @@ abstract class FirozaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE retailers ADD COLUMN defaultDiscountPercent REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE retailers ADD COLUMN paymentDueDays INTEGER NOT NULL DEFAULT 30")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS retailer_salesman_assignments (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        retailerId TEXT NOT NULL,
+                        salesmanId TEXT NOT NULL,
+                        brandScope TEXT NOT NULL DEFAULT '',
+                        creditLimit REAL NOT NULL DEFAULT 0.0,
+                        discountPercent REAL NOT NULL DEFAULT 0.0,
+                        paymentDueDays INTEGER NOT NULL DEFAULT 30,
+                        active INTEGER NOT NULL DEFAULT 1,
+                        assignedBy TEXT,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_retailer_salesman_assignments_retailerId ON retailer_salesman_assignments(retailerId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_retailer_salesman_assignments_salesmanId ON retailer_salesman_assignments(salesmanId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_retailer_salesman_assignments_retailerId_salesmanId ON retailer_salesman_assignments(retailerId, salesmanId)")
+
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO retailer_salesman_assignments (
+                        id, retailerId, salesmanId, brandScope, creditLimit, discountPercent, paymentDueDays, active, assignedBy, createdAt
+                    )
+                    SELECT id || '_' || salesmanId, id, salesmanId, '', creditLimit, defaultDiscountPercent, paymentDueDays, 1, 'migration_2_3', createdAt
+                    FROM retailers
+                    WHERE salesmanId != ''
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS retailer_approval_requests (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        retailerId TEXT NOT NULL,
+                        requestedBy TEXT NOT NULL,
+                        requestedByName TEXT NOT NULL,
+                        currentCreditLimit REAL NOT NULL,
+                        proposedCreditLimit REAL NOT NULL,
+                        currentDiscountPercent REAL NOT NULL,
+                        proposedDiscountPercent REAL NOT NULL,
+                        currentPaymentDueDays INTEGER NOT NULL,
+                        proposedPaymentDueDays INTEGER NOT NULL,
+                        reason TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        reviewedBy TEXT,
+                        reviewedByName TEXT,
+                        reviewNote TEXT,
+                        createdAt INTEGER NOT NULL,
+                        reviewedAt INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_retailer_approval_requests_retailerId ON retailer_approval_requests(retailerId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_retailer_approval_requests_status ON retailer_approval_requests(status)")
+            }
+        }
+
         fun getInstance(context: Context): FirozaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     FirozaDatabase::class.java,
                     "firoza_enterprise.db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

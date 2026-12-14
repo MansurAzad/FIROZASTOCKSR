@@ -229,9 +229,18 @@ fun SalesScreen(
         observeSummary(effectiveSalesmanId)
     }.collectAsState(initial = null)
 
+    val activeSrBreakdown = remember(selectedRetailer, effectiveSalesmanId) {
+        selectedRetailer?.assignedSalesmen?.find { it.salesmanId == effectiveSalesmanId }
+    }
+    val effectiveDiscountPercent = activeSrBreakdown?.discountPercent ?: selectedRetailer?.defaultDiscountPercent ?: 0.0
+    val effectiveDueDays = activeSrBreakdown?.paymentDueDays ?: selectedRetailer?.paymentDueDays ?: 30
+    val effectiveSrLimit = activeSrBreakdown?.creditLimit ?: 0.0
+    val effectiveSrDue = activeSrBreakdown?.due ?: 0.0
+
     var cart by remember(effectiveSalesmanId) { mutableStateOf<List<CartLine>>(emptyList()) }
     var paidText by remember { mutableStateOf("0") }
     var discountText by remember { mutableStateOf("") }
+    var discountManual by remember(selectedRetailer?.id, effectiveSalesmanId) { mutableStateOf(false) }
     var deliveryText by remember { mutableStateOf("") }
     var lastReceipt by remember { mutableStateOf<CompletedSaleReceipt?>(null) }
 
@@ -247,6 +256,13 @@ fun SalesScreen(
     }
 
     val cartSubtotal = remember(cart) { cart.sumOf { it.qty * it.unitPrice } }
+    LaunchedEffect(cartSubtotal, selectedRetailer?.id, effectiveSalesmanId, effectiveDiscountPercent, discountManual) {
+        if (!discountManual && effectiveDiscountPercent > 0.0 && cartSubtotal > 0.0) {
+            discountText = Formatters.moneyInput(cartSubtotal * effectiveDiscountPercent / 100.0)
+        } else if (!discountManual && (effectiveDiscountPercent <= 0.0 || cartSubtotal <= 0.0)) {
+            discountText = ""
+        }
+    }
     val discountVal = (discountText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
     val deliveryVal = (deliveryText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
     val finalTotal = (cartSubtotal - discountVal + deliveryVal).coerceAtLeast(0.0)
@@ -255,9 +271,13 @@ fun SalesScreen(
     val canSell = user.isAdmin || user.permissions.sales
     val canReturn = user.isAdmin || user.permissions.returns
 
-    val creditLimitExceeded = selectedRetailer != null &&
+    val srLimitExceeded = selectedRetailer != null &&
+        effectiveSrLimit > 0.0 &&
+        (effectiveSrDue + dueAmount) > effectiveSrLimit + 0.01
+    val retailerLimitExceeded = selectedRetailer != null &&
         selectedRetailer.creditLimit > 0.0 &&
         (selectedRetailer.due + dueAmount) > selectedRetailer.creditLimit + 0.01
+    val creditLimitExceeded = srLimitExceeded || retailerLimitExceeded
 
     // Sales History state
     var historyQuery by remember { mutableStateOf("") }
@@ -547,7 +567,8 @@ fun SalesScreen(
                                     leadingIcon = Icons.Default.Storefront,
                                     onSelect = { r ->
                                         selectedRetailerId = r.id
-                                        if (user.isAdmin && activeSalesmen.any { it.id == r.salesmanId } && selectedSalesmanId != r.salesmanId) {
+                                        val currentAlreadyAssigned = r.assignedSalesmen.any { it.salesmanId == selectedSalesmanId }
+                                        if (user.isAdmin && !currentAlreadyAssigned && activeSalesmen.any { it.id == r.salesmanId } && selectedSalesmanId != r.salesmanId) {
                                             selectedSalesmanId = r.salesmanId
                                             cart = emptyList()
                                         }
@@ -562,19 +583,27 @@ fun SalesScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
+                                            val displayDue = if (activeSrBreakdown != null && r.assignedSalesmen.size > 1) effectiveSrDue else r.due
+                                            val displayLimit = if (effectiveSrLimit > 0.0) effectiveSrLimit else r.creditLimit
                                             Text(
-                                                text = "${str(StrKey.due)}: ${Formatters.money(r.due)}",
+                                                text = buildString {
+                                                    append("${str(StrKey.due)}: ${Formatters.money(displayDue)}")
+                                                    if (activeSrBreakdown != null && r.assignedSalesmen.size > 1) {
+                                                        append(" (${activeSrBreakdown.salesmanName}) · ${str(StrKey.total)}: ${Formatters.money(r.due)}")
+                                                    }
+                                                },
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (r.due > 0.01) MaterialTheme.colorScheme.error else semantic.success
+                                                color = if (displayDue > 0.01) MaterialTheme.colorScheme.error else semantic.success
                                             )
-                                            if (r.creditLimit > 0.0) {
-                                                Text(
-                                                    text = "${str(StrKey.creditLimit)}: ${Formatters.money(r.creditLimit)}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                            Text(
+                                                text = buildString {
+                                                    if (displayLimit > 0.0) append("${str(StrKey.creditLimit)}: ${Formatters.money(displayLimit)} · ")
+                                                    append("${str(StrKey.discountPercent)}: ${Formatters.percent(effectiveDiscountPercent)}% · $effectiveDueDays ${str(StrKey.days)}")
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                         OutlinedButton(
                                             onClick = { onNavigateToRetailers(r.id, false) },
@@ -584,6 +613,21 @@ fun SalesScreen(
                                             Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text(str(StrKey.ledger))
+                                        }
+                                    }
+                                    if (r.assignedSalesmen.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            r.assignedSalesmen.forEach { b ->
+                                                val tag = b.brandScope.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                                                StatusPill(
+                                                    text = "${b.salesmanName}$tag",
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    contentColor = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                     }
                                     if (r.blocked) {
@@ -662,7 +706,7 @@ fun SalesScreen(
                                             first = { mod ->
                                                 OutlinedTextField(
                                                     value = discountText,
-                                                    onValueChange = { discountText = it },
+                                                    onValueChange = { discountText = it; discountManual = true },
                                                     label = { Text(str(StrKey.discount)) },
                                                     singleLine = true,
                                                     shape = FirozaFieldShape,
@@ -710,6 +754,15 @@ fun SalesScreen(
                                                 onClick = { paidText = "0" },
                                                 label = { Text(str(StrKey.creditSaleChip)) }
                                             )
+                                            if (effectiveDiscountPercent > 0.0 && cartSubtotal > 0.0) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        discountManual = false
+                                                        discountText = Formatters.moneyInput(cartSubtotal * effectiveDiscountPercent / 100.0)
+                                                    },
+                                                    label = { Text("${str(StrKey.applyRetailerDiscount)} (${Formatters.percent(effectiveDiscountPercent)}%)") }
+                                                )
+                                            }
                                         }
 
                                         if (discountVal > 0.005 || deliveryVal > 0.005) {
@@ -749,7 +802,13 @@ fun SalesScreen(
                                         }
 
                                         if (creditLimitExceeded) {
-                                            val proj = selectedRetailer!!.due + dueAmount
+                                            val limitText = if (srLimitExceeded) {
+                                                val proj = effectiveSrDue + dueAmount
+                                                "${str(StrKey.creditLimitExceeded)} (${activeSrBreakdown?.salesmanName ?: effectiveSalesmanName}): ${Formatters.money(proj)} > ${Formatters.money(effectiveSrLimit)}"
+                                            } else {
+                                                val proj = selectedRetailer!!.due + dueAmount
+                                                "${str(StrKey.creditLimitExceeded)}: ${Formatters.money(proj)} > ${Formatters.money(selectedRetailer.creditLimit)}"
+                                            }
                                             Surface(
                                                 color = MaterialTheme.colorScheme.errorContainer,
                                                 shape = RoundedCornerShape(12.dp),
@@ -762,7 +821,7 @@ fun SalesScreen(
                                                 ) {
                                                     Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                                     Text(
-                                                        text = "${str(StrKey.creditLimitExceeded)}: ${Formatters.money(proj)} > ${Formatters.money(selectedRetailer.creditLimit)}",
+                                                        text = limitText,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = MaterialTheme.colorScheme.error
@@ -1106,7 +1165,7 @@ private fun SalesReturnDialog(
     }
 
     val loaded = items
-    var selectedItem by remember(loaded) { mutableStateOf(loaded?.firstOrNull()) }
+    var selectedItem by remember(sale.id, loaded) { mutableStateOf(loaded?.firstOrNull()) }
     val returnedImeis = remember(existingReturns) { existingReturns.mapNotNull { it.imei }.toSet() }
     val availableReturnImeis = remember(selectedItem, returnedImeis) {
         selectedItem?.imeis?.filter { it !in returnedImeis }.orEmpty()
@@ -1121,13 +1180,13 @@ private fun SalesReturnDialog(
     }
     var qtyText by remember(selectedItem) { mutableStateOf("1") }
     var resolution by remember(selectedItem) { mutableStateOf("refund_stock") }
-    var replacementImei by remember { mutableStateOf("") }
-    var showReplScanner by remember { mutableStateOf(false) }
+    var replacementImei by remember(sale.id, selectedItem) { mutableStateOf("") }
+    var showReplScanner by remember(sale.id, selectedItem) { mutableStateOf(false) }
     var refundText by remember(selectedItem) {
         mutableStateOf(selectedItem?.let { Formatters.moneyInput(it.unitPrice) } ?: "0")
     }
-    var note by remember { mutableStateOf("") }
-    var err by remember { mutableStateOf<String?>(null) }
+    var note by remember(sale.id, selectedItem) { mutableStateOf("") }
+    var err by remember(sale.id, selectedItem) { mutableStateOf<String?>(null) }
 
     val availableReplImeis = remember(allImeis, selectedItem, sale.salesmanId) {
         val pid = selectedItem?.productId ?: return@remember emptyList()

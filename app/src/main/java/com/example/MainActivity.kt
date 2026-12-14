@@ -142,6 +142,7 @@ import com.example.ui.screens.SettlementScreen
 import com.example.ui.screens.StockIssueScreen
 import com.example.ui.screens.SupplierDuesScreen
 import com.example.ui.screens.UserAccessScreen
+import com.example.ui.screens.userRoleDisplayLabel
 import com.example.ui.theme.FirozaTheme
 import com.example.util.AlertNotifier
 import com.example.widget.WidgetDeepLinks
@@ -152,7 +153,8 @@ enum class AppRoute(
     val key: StrKey,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
-    val adminOnly: Boolean = false
+    val adminOnly: Boolean = false,
+    val superOrOwnerOnly: Boolean = false
 ) {
     DASHBOARD(StrKey.dashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
     PRODUCTS(StrKey.products, Icons.Filled.Inventory2, Icons.Outlined.Inventory2),
@@ -163,7 +165,7 @@ enum class AppRoute(
     SETTLEMENT(StrKey.settlement, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     SUPPLIER_DUES(StrKey.supplierDues, Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong, adminOnly = true),
     EXPENSES(StrKey.expenses, Icons.Filled.Receipt, Icons.Outlined.Receipt),
-    USER_ACCESS(StrKey.userAccess, Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts, adminOnly = true),
+    USER_ACCESS(StrKey.userAccess, Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts, adminOnly = true, superOrOwnerOnly = true),
     SETTINGS(StrKey.settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
@@ -327,8 +329,10 @@ private fun FirozaMainShell(
 
     val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
 
-    val allowedRoutes = remember(user.isAdmin) {
-        AppRoute.entries.filter { !it.adminOnly || user.isAdmin }
+    val allowedRoutes = remember(user.isAdmin, user.isSuperOrOwner) {
+        AppRoute.entries.filter {
+            (!it.adminOnly || user.isAdmin) && (!it.superOrOwnerOnly || user.isSuperOrOwner)
+        }
     }
     val currentRoute = navStack.lastOrNull()?.takeIf { it in allowedRoutes } ?: AppRoute.DASHBOARD
 
@@ -687,31 +691,68 @@ private fun FirozaMainShell(
                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
-                            AppRoute.RETAILERS -> RetailersScreen(
-                                user = user,
-                                businessInfo = businessInfo,
-                                retailers = retailers,
-                                users = users,
-                                busy = busy,
-                                initialRetailerId = deepLink.retailerId,
-                                initialDueOnly = deepLink.retailerDueOnly,
-                                focusNonce = deepLink.nonce,
-                                observeLedger = { rid, f, t -> viewModel.observeRetailerLedger(rid, f, t) },
-                                onLoadSaleItems = { sid -> viewModel.getSaleReceiptItems(sid) },
-                                onAddRetailer = { n, p, a, sm, limit ->
-                                    viewModel.addRetailer(n, p, a, sm, limit, doneMsg)
-                                },
-                                onCollectPayment = { rid, amt, note, onPaid ->
-                                    viewModel.collectRetailerPayment(rid, amt, note, doneMsg, onPaid)
-                                },
-                                onManageRecord = { table, id, act, vals, reason ->
-                                    viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
-                                },
-                                onStartSale = { retId ->
-                                    navigateTo(AppRoute.SALES, retailerId = retId)
-                                },
-                                onShowToast = { viewModel.showMessage(it) }
-                            )
+                            AppRoute.RETAILERS -> {
+                                val assignments by viewModel.allRetailerAssignments.collectAsStateWithLifecycle()
+                                val approvals by viewModel.allRetailerApprovals.collectAsStateWithLifecycle()
+                                val saleHistoryRows by viewModel.saleHistoryRows.collectAsStateWithLifecycle()
+                                val salesReturns by viewModel.allSalesReturns.collectAsStateWithLifecycle()
+                                val salesReturnHistory by viewModel.salesReturnHistory.collectAsStateWithLifecycle()
+                                val brandDueSummaries by viewModel.brandDueSummaries.collectAsStateWithLifecycle()
+                                val allImeis by viewModel.allImeis.collectAsStateWithLifecycle()
+                                RetailersScreen(
+                                    user = user,
+                                    businessInfo = businessInfo,
+                                    retailers = retailers,
+                                    users = users,
+                                    busy = busy,
+                                    initialRetailerId = deepLink.retailerId,
+                                    initialDueOnly = deepLink.retailerDueOnly,
+                                    focusNonce = deepLink.nonce,
+                                    observeLedger = { rid, f, t -> viewModel.observeRetailerLedger(rid, f, t) },
+                                    onLoadSaleItems = { sid -> viewModel.getSaleReceiptItems(sid) },
+                                    onAddRetailer = { n, p, a, sm, limit ->
+                                        viewModel.addRetailer(n, p, a, sm, limit, doneMsg)
+                                    },
+                                    onCollectPayment = { rid, amt, note, onPaid ->
+                                        viewModel.collectRetailerPayment(rid, amt, note, doneMsg, onPaid)
+                                    },
+                                    onManageRecord = { table, id, act, vals, reason ->
+                                        viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
+                                    },
+                                    onStartSale = { retId ->
+                                        navigateTo(AppRoute.SALES, retailerId = retId)
+                                    },
+                                    onShowToast = { viewModel.showMessage(it) },
+                                    assignments = assignments,
+                                    approvals = approvals,
+                                    saleHistoryRows = saleHistoryRows,
+                                    salesReturns = salesReturns,
+                                    salesReturnHistory = salesReturnHistory,
+                                    brandDueSummaries = brandDueSummaries,
+                                    allImeis = allImeis,
+                                    observeLedgerFiltered = { rid, f, t, sr ->
+                                        viewModel.observeRetailerLedger(rid, f, t, sr)
+                                    },
+                                    onAddRetailerWithTerms = { n, p, a, sm, limit, disc, days, extra ->
+                                        viewModel.addRetailer(n, p, a, sm, limit, doneMsg, disc, days, extra)
+                                    },
+                                    onCollectPaymentForSr = { rid, amt, note, srId, onPaid ->
+                                        viewModel.collectRetailerPayment(rid, amt, note, doneMsg, onPaid, srId)
+                                    },
+                                    onSaveAssignments = { rid, primary, list, reason ->
+                                        viewModel.setRetailerAssignments(rid, primary, list, reason, doneMsg)
+                                    },
+                                    onSubmitTermsChange = { rid, lim, disc, days, reason ->
+                                        viewModel.submitRetailerTermsChange(rid, lim, disc, days, reason, doneMsg)
+                                    },
+                                    onReviewTermsChange = { reqId, approve, note ->
+                                        viewModel.reviewRetailerTermsChange(reqId, approve, note, doneMsg)
+                                    },
+                                    onRecordSalesReturn = { saleId, pid, imei, qty, refund, res, replImei, note ->
+                                        viewModel.recordSalesReturn(saleId, pid, imei, qty, refund, res, replImei, note, doneMsg)
+                                    }
+                                )
+                            }
                             AppRoute.SALESMEN -> SalesmenScreen(
                                 users = users,
                                 busy = busy,
@@ -824,6 +865,8 @@ private fun FirozaMainShell(
                                 val salesReturns by viewModel.allSalesReturns.collectAsStateWithLifecycle()
                                 val purchaseReturns by viewModel.allPurchaseReturns.collectAsStateWithLifecycle()
                                 val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+                                val assignments by viewModel.allRetailerAssignments.collectAsStateWithLifecycle()
+                                val approvals by viewModel.allRetailerApprovals.collectAsStateWithLifecycle()
                                 val overdueDays by viewModel.overdueDaysThreshold.collectAsStateWithLifecycle()
                                 val alertsEnabled by viewModel.alertsEnabled.collectAsStateWithLifecycle()
                                 val lastBackupSummary by viewModel.lastBackupSummary.collectAsStateWithLifecycle()
@@ -849,6 +892,8 @@ private fun FirozaMainShell(
                                     expenses = expenses,
                                     salesReturns = salesReturns,
                                     purchaseReturns = purchaseReturns,
+                                    assignmentCount = assignments.size,
+                                    approvalCount = approvals.size,
                                     auditLogs = auditLogs,
                                     overdueDaysThreshold = overdueDays,
                                     alertsEnabled = alertsEnabled,
@@ -930,7 +975,7 @@ private fun FirozaMainShell(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${user.fullName} · ${if (user.isAdmin) str(StrKey.ownerRole) else str(StrKey.salesmanRole)}",
+                            text = "${user.fullName} · ${userRoleDisplayLabel(user.role)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

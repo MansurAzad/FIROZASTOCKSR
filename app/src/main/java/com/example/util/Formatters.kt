@@ -83,6 +83,12 @@ object Formatters {
         return if (safe % 1.0 == 0.0) safe.toLong().toString() else safe.toString()
     }
 
+    fun percent(value: Double?): String {
+        val safe = value ?: 0.0
+        val clean = if (kotlin.math.abs(safe) < 0.005) 0.0 else safe
+        return moneyFmt.format(clean)
+    }
+
     fun formatDate(epochMillis: Long): String {
         return Instant.ofEpochMilli(epochMillis)
             .atZone(DHAKA_ZONE)

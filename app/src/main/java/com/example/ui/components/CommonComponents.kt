@@ -494,8 +494,10 @@ fun RecordActionDialog(
     initialField3: String = "",
     initialExtra1: String = "",
     initialExtra2: String = "",
+    initialExtra3: String = "",
     initialSalesmanId: String = "",
     salesmen: List<UserEntity> = emptyList(),
+    canEditTerms: Boolean = true,
     onDismiss: () -> Unit,
     onConfirmEdit: (RecordUpdateValues, String) -> Unit,
     onConfirmDelete: (String) -> Unit
@@ -505,6 +507,7 @@ fun RecordActionDialog(
     var field3 by remember { mutableStateOf(initialField3) }
     var extra1 by remember { mutableStateOf(initialExtra1) }
     var extra2 by remember { mutableStateOf(initialExtra2) }
+    var extra3 by remember { mutableStateOf(initialExtra3) }
     var selectedSalesmanId by remember { mutableStateOf(initialSalesmanId) }
 
     var prodBrand by remember {
@@ -575,6 +578,8 @@ fun RecordActionDialog(
                             }
                             RecordEditKind.RETAILER -> {
                                 val creditLim = extra1.trim().toDoubleOrNull()?.coerceAtLeast(0.0)
+                                val discPct = extra2.trim().toDoubleOrNull()?.coerceIn(0.0, 100.0)
+                                val dueDays = extra3.trim().toIntOrNull()?.coerceIn(1, 365)
                                 if (field1.isBlank()) {
                                     localError = "Name required"
                                     null
@@ -583,7 +588,9 @@ fun RecordActionDialog(
                                     phone = field2.ifBlank { null },
                                     address = field3.ifBlank { null },
                                     salesmanId = selectedSalesmanId.ifBlank { null },
-                                    creditLimit = creditLim
+                                    creditLimit = creditLim,
+                                    defaultDiscountPercent = discPct,
+                                    paymentDueDays = dueDays
                                 )
                             }
                             RecordEditKind.PROFILE -> {
@@ -748,17 +755,47 @@ fun RecordActionDialog(
                             modifier = Modifier.fillMaxWidth().testTag("retailer_edit_salesman_dropdown")
                         )
                     }
-                    OutlinedTextField(
-                        value = extra1,
-                        onValueChange = { extra1 = it },
-                        label = { Text(str(StrKey.creditLimit)) },
-                        supportingText = { Text(str(StrKey.creditLimitHint)) },
-                        singleLine = true,
-                        shape = FirozaFieldShape,
-                        colors = firozaFieldColors(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().testTag("retailer_edit_credit_limit_input")
-                    )
+                    if (canEditTerms) {
+                        OutlinedTextField(
+                            value = extra1,
+                            onValueChange = { extra1 = it },
+                            label = { Text(str(StrKey.creditLimit)) },
+                            supportingText = { Text(str(StrKey.creditLimitHint)) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth().testTag("retailer_edit_credit_limit_input")
+                        )
+                        FirozaResponsivePair(
+                            minTwoColumnWidth = 260.dp,
+                            spacing = 8.dp,
+                            first = { mod ->
+                                OutlinedTextField(
+                                    value = extra2,
+                                    onValueChange = { extra2 = it },
+                                    label = { Text(str(StrKey.discountPercent)) },
+                                    singleLine = true,
+                                    shape = FirozaFieldShape,
+                                    colors = firozaFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = mod.testTag("retailer_edit_discount_input")
+                                )
+                            },
+                            second = { mod ->
+                                OutlinedTextField(
+                                    value = extra3,
+                                    onValueChange = { extra3 = it.filter(Char::isDigit) },
+                                    label = { Text(str(StrKey.paymentDueDays)) },
+                                    singleLine = true,
+                                    shape = FirozaFieldShape,
+                                    colors = firozaFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = mod.testTag("retailer_edit_due_days_input")
+                                )
+                            }
+                        )
+                    }
                 }
                 RecordEditKind.PROFILE -> {
                     OutlinedTextField(

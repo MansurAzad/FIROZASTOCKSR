@@ -9,8 +9,10 @@ import com.example.data.local.ExpenseEntity
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.ProductEntity
 import com.example.data.local.PurchaseReturnEntity
+import com.example.data.local.RetailerApprovalRequestEntity
 import com.example.data.local.RetailerEntity
 import com.example.data.local.RetailerPaymentEntity
+import com.example.data.local.RetailerSalesmanAssignmentEntity
 import com.example.data.local.SaleEntity
 import com.example.data.local.SalesReturnEntity
 import com.example.data.local.StockMovementEntity
@@ -27,6 +29,7 @@ import com.example.domain.CartLine
 import com.example.domain.CurrentUser
 import com.example.domain.DashboardInsights
 import com.example.domain.DealerRiskRow
+import com.example.domain.GroupedDueSummaryRow
 import com.example.domain.ImeiCheckResult
 import com.example.domain.ImeiLifecycleReport
 import com.example.domain.LastBackupMeta
@@ -35,10 +38,12 @@ import com.example.domain.ReceiptItemLine
 import com.example.domain.RecordUpdateValues
 import com.example.domain.ResetMode
 import com.example.domain.RestoreOptions
+import com.example.domain.RetailerAssignmentInput
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerLedgerEntry
 import com.example.domain.SafetySnapshotMeta
 import com.example.domain.SaleHistoryRow
+import com.example.domain.SalesReturnHistoryRow
 import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanSummaryData
 import com.example.domain.SecuritySettings
@@ -155,6 +160,14 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
 
+    val allRetailerAssignments: StateFlow<List<RetailerSalesmanAssignmentEntity>> = repo.allRetailerAssignmentsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val allRetailerApprovals: StateFlow<List<RetailerApprovalRequestEntity>> = repo.allRetailerApprovalsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
     val auditLogs: StateFlow<List<BusinessAuditEntity>> = repo.auditFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
@@ -208,11 +221,32 @@ class MainViewModel(
     val dealerRisks: StateFlow<List<DealerRiskRow>> = repo.observeDealerRisks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val salesReturnHistory: StateFlow<List<SalesReturnHistoryRow>> = currentUser.flatMapLatest { user ->
+        if (user == null || !user.active) flowOf(emptyList())
+        else repo.observeSalesReturnHistoryRows(user)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val brandDueSummaries: StateFlow<List<GroupedDueSummaryRow>> = currentUser.flatMapLatest { user ->
+        if (user == null || !user.active) flowOf(emptyList())
+        else repo.observeBrandDueSummaries(user)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun observeSalesmanSummary(salesmanId: String): Flow<SalesmanSummaryData> =
         repo.observeSalesmanSummary(salesmanId)
 
-    fun observeRetailerLedger(retailerId: String, fromDate: String, toDate: String): Flow<List<RetailerLedgerEntry>> =
-        repo.observeRetailerLedger(retailerId, fromDate, toDate)
+    fun observeRetailerLedger(
+        retailerId: String,
+        fromDate: String,
+        toDate: String,
+        salesmanFilterId: String? = null
+    ): Flow<List<RetailerLedgerEntry>> {
+        val user = currentUser.value
+        return if (user != null) {
+            repo.observeRetailerLedgerForUser(user, retailerId, fromDate, toDate, salesmanFilterId)
+        } else {
+            repo.observeRetailerLedger(retailerId, fromDate, toDate, salesmanFilterId)
+        }
+    }
 
     fun observeSupplierBalances(fromDate: String, toDate: String): Flow<List<SupplierBalanceRow>> =
         repo.observeSupplierBalances(fromDate, toDate)
@@ -526,11 +560,73 @@ class MainViewModel(
         salesmanId: String,
         creditLimit: Double = 0.0,
         successMsg: String,
+        defaultDiscountPercent: Double = 0.0,
+        paymentDueDays: Int = 30,
+        extraAssignments: List<RetailerAssignmentInput> = emptyList(),
         onDone: () -> Unit = {}
     ) {
         val actorId = currentUser.value?.id ?: return
         runAction(successMsg, onDone) {
-            repo.addRetailer(actorId, name, phone, address, salesmanId, creditLimit)
+            repo.addRetailer(
+                actorId = actorId,
+                name = name,
+                phone = phone,
+                address = address,
+                salesmanId = salesmanId,
+                creditLimit = creditLimit,
+                defaultDiscountPercent = defaultDiscountPercent,
+                paymentDueDays = paymentDueDays,
+                extraAssignments = extraAssignments
+            )
+        }
+    }
+
+    fun setRetailerAssignments(
+        retailerId: String,
+        primarySalesmanId: String,
+        assignments: List<RetailerAssignmentInput>,
+        reason: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.setRetailerAssignments(actorId, retailerId, primarySalesmanId, assignments, reason)
+        }
+    }
+
+    fun submitRetailerTermsChange(
+        retailerId: String,
+        proposedCreditLimit: Double,
+        proposedDiscountPercent: Double,
+        proposedPaymentDueDays: Int,
+        reason: String,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.submitRetailerTermsChangeRequest(
+                actorId = actorId,
+                retailerId = retailerId,
+                proposedCreditLimit = proposedCreditLimit,
+                proposedDiscountPercent = proposedDiscountPercent,
+                proposedPaymentDueDays = proposedPaymentDueDays,
+                reason = reason
+            )
+        }
+    }
+
+    fun reviewRetailerTermsChange(
+        requestId: String,
+        approve: Boolean,
+        reviewNote: String?,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.reviewRetailerTermsChangeRequest(actorId, requestId, approve, reviewNote)
         }
     }
 
@@ -539,13 +635,14 @@ class MainViewModel(
         amount: Double,
         note: String?,
         successMsg: String,
-        onPaid: (RetailerPaymentEntity) -> Unit = {}
+        onPaid: (RetailerPaymentEntity) -> Unit = {},
+        salesmanId: String? = null
     ) {
         val actorId = currentUser.value?.id ?: return
         viewModelScope.launch {
             _busy.value = true
             try {
-                val payment = repo.collectRetailerPayment(actorId, retailerId, amount, note)
+                val payment = repo.collectRetailerPayment(actorId, retailerId, amount, note, salesmanId)
                 onWidgetsInvalidated()
                 _events.emit(UiEvent.ShowMessage(successMsg, false))
                 onPaid(payment)

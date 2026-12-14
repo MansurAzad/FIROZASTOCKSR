@@ -14,7 +14,7 @@ data class UserEntity(
     val passwordHash: String,
     val fullName: String,
     val phone: String?,
-    val role: String, // "admin" | "salesman"
+    val role: String, // "admin" | "super_admin" | "dealer_admin" | "dealer_manager" | "salesman"
     val active: Boolean,
     val permSales: Boolean = true,
     val permReturns: Boolean = true,
@@ -90,7 +90,57 @@ data class RetailerEntity(
     val address: String?,
     val salesmanId: String,
     val creditLimit: Double = 0.0,
+    val defaultDiscountPercent: Double = 0.0,
+    val paymentDueDays: Int = 30,
     val createdAt: Long
+)
+
+@Entity(
+    tableName = "retailer_salesman_assignments",
+    indices = [
+        Index(value = ["retailerId"]),
+        Index(value = ["salesmanId"]),
+        Index(value = ["retailerId", "salesmanId"], unique = true)
+    ]
+)
+data class RetailerSalesmanAssignmentEntity(
+    @PrimaryKey val id: String,
+    val retailerId: String,
+    val salesmanId: String,
+    val brandScope: String = "",
+    val creditLimit: Double = 0.0,
+    val discountPercent: Double = 0.0,
+    val paymentDueDays: Int = 30,
+    val active: Boolean = true,
+    val assignedBy: String? = null,
+    val createdAt: Long
+)
+
+@Entity(
+    tableName = "retailer_approval_requests",
+    indices = [
+        Index(value = ["retailerId"]),
+        Index(value = ["status"])
+    ]
+)
+data class RetailerApprovalRequestEntity(
+    @PrimaryKey val id: String,
+    val retailerId: String,
+    val requestedBy: String,
+    val requestedByName: String,
+    val currentCreditLimit: Double,
+    val proposedCreditLimit: Double,
+    val currentDiscountPercent: Double,
+    val proposedDiscountPercent: Double,
+    val currentPaymentDueDays: Int,
+    val proposedPaymentDueDays: Int,
+    val reason: String,
+    val status: String, // "pending" | "approved" | "rejected"
+    val reviewedBy: String?,
+    val reviewedByName: String?,
+    val reviewNote: String?,
+    val createdAt: Long,
+    val reviewedAt: Long?
 )
 
 @Entity(

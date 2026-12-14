@@ -324,4 +324,313 @@ class FirozaRepositoryTest {
         assertEquals(1, db.expenseDao().observeAll().first().size)
         assertNull(db.imeiUnitDao().getByImei("000000000000000"))
     }
+
+    @Test
+    fun `multi-SR retailer assignment isolates SR dues, ledgers, brands, and payment collection`() = runTest {
+        val owner = repo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        val sr1 = db.userDao().observeAll().first().first { it.role == "salesman" }
+        repo.createSalesman(owner.id, fullName = "SR Two", phone = "01799001122", email = "sr2@firoza.com", password = "StrongPass#2026")
+        val sr2 = db.userDao().observeAll().first().first { it.email == "sr2@firoza.com" }
+
+        repo.addProductsBatch(
+            owner.id,
+            listOf(
+                NewProductDraft("Itel", "it2175", 2000.0, isSmartphone = false),
+                NewProductDraft("Tecno", "Spark 30", 15000.0, isSmartphone = false)
+            )
+        )
+        val allProds = db.productDao().observeAll().first()
+        val itel = allProds.first { it.name == "Itel" }
+        val tecno = allProds.first { it.name == "Tecno" }
+
+        repo.receiveStock(owner.id, itel.id, emptyList(), 10, "Transsion", "PO-I1", null, 1500.0, "2026-12-01", null)
+        repo.receiveStock(owner.id, tecno.id, emptyList(), 10, "Transsion", "PO-T1", null, 12000.0, "2026-12-01", null)
+        repo.issueStock(owner.id, sr1.id, listOf(CartLine(itel.id, itel.name, false, 5, 2000.0, emptyList())))
+        repo.issueStock(owner.id, sr2.id, listOf(CartLine(tecno.id, tecno.name, false, 3, 15000.0, emptyList())))
+
+        repo.addRetailer(
+            actorId = owner.id,
+            name = "Apex Mobile",
+            phone = "01888112233",
+            address = "Gazipur",
+            salesmanId = sr1.id,
+            creditLimit = 30000.0,
+            defaultDiscountPercent = 5.0,
+            paymentDueDays = 10,
+            extraAssignments = listOf(
+                com.example.domain.RetailerAssignmentInput(sr2.id, "Tecno", creditLimit = 20000.0, discountPercent = 4.0, paymentDueDays = 15)
+            )
+        )
+        val retailer = db.retailerDao().observeAll().first().first()
+        repo.setRetailerAssignments(
+            actorId = owner.id,
+            retailerId = retailer.id,
+            primarySalesmanId = sr1.id,
+            assignments = listOf(
+                com.example.domain.RetailerAssignmentInput(sr1.id, "Itel", creditLimit = 10000.0, discountPercent = 5.0, paymentDueDays = 10),
+                com.example.domain.RetailerAssignmentInput(sr2.id, "Tecno", creditLimit = 20000.0, discountPercent = 4.0, paymentDueDays = 15)
+            ),
+            reason = "Assign brand-specific SRs"
+        )
+
+        // SR1 sells Itel: 2 * 2000 = 4000, paid 1000 -> SR1 due = 3000
+        repo.recordSale(sr1.id, retailer.id, listOf(CartLine(itel.id, itel.name, false, 2, 2000.0, emptyList())), 1000.0, sr1.id)
+        // SR2 sells Tecno: 1 * 15000 = 15000, paid 0 -> SR2 due = 15000
+        repo.recordSale(sr2.id, retailer.id, listOf(CartLine(tecno.id, tecno.name, false, 1, 15000.0, emptyList())), 0.0, sr2.id)
+
+        val sr1User = com.example.domain.CurrentUser.fromEntity(sr1)
+        val sr2User = com.example.domain.CurrentUser.fromEntity(sr2)
+
+        val sr1Bal = repo.observeRetailerBalances(sr1User).first().single { it.id == retailer.id }
+        assertEquals(4000.0, sr1Bal.salesTotal, 0.01)
+        assertEquals(3000.0, sr1Bal.due, 0.01)
+        assertEquals(1, sr1Bal.assignedSalesmen.size)
+
+        val sr2Bal = repo.observeRetailerBalances(sr2User).first().single { it.id == retailer.id }
+        assertEquals(15000.0, sr2Bal.salesTotal, 0.01)
+        assertEquals(15000.0, sr2Bal.due, 0.01)
+
+        val ownerBal = repo.observeRetailerBalances(owner).first().single { it.id == retailer.id }
+        assertEquals(19000.0, ownerBal.salesTotal, 0.01)
+        assertEquals(18000.0, ownerBal.due, 0.01)
+        assertEquals(2, ownerBal.assignedSalesmen.size)
+
+        // Strict ledger isolation: SR1 must see only 1 sale entry
+        val sr1Ledger = repo.observeRetailerLedgerForUser(sr1User, retailer.id, "", "").first()
+        assertEquals(1, sr1Ledger.size)
+        assertEquals(sr1.id, sr1Ledger.first().salesmanId)
+
+        // Brand summaries respect SR scope
+        val sr1Brands = repo.observeBrandDueSummaries(sr1User).first()
+        assertEquals(listOf("Itel"), sr1Brands.map { it.groupKey })
+        assertEquals(3000.0, sr1Brands.first().totalDue, 0.01)
+
+        // SR1 cannot collect against SR2's due
+        var overSrDueBlocked = false
+        try {
+            repo.collectRetailerPayment(sr1.id, retailer.id, 5000.0, "Over collection")
+        } catch (_: IllegalArgumentException) {
+            overSrDueBlocked = true
+        }
+        assertTrue(overSrDueBlocked)
+
+        // Owner pays down SR2 explicitly without affecting SR1's 3000 due
+        repo.collectRetailerPayment(owner.id, retailer.id, 2000.0, "Tecno partial", salesmanId = sr2.id)
+        val sr1After = repo.observeRetailerBalances(sr1User).first().single { it.id == retailer.id }
+        val sr2After = repo.observeRetailerBalances(sr2User).first().single { it.id == retailer.id }
+        assertEquals(3000.0, sr1After.due, 0.01)
+        assertEquals(13000.0, sr2After.due, 0.01)
+    }
+
+    @Test
+    fun `dealer_manager and dealer_admin can review terms approvals while user access stays restricted to super_or_owner`() = runTest {
+        val owner = repo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        val sr = db.userDao().observeAll().first().first { it.role == "salesman" }
+        repo.createSalesman(owner.id, fullName = "Dealer Mgr", phone = "01711223344", email = "mgr@firoza.com", password = "StrongMgrPass#2026")
+        repo.createSalesman(owner.id, fullName = "Dealer Admin", phone = "01711223355", email = "dadmin@firoza.com", password = "StrongAdminPass#26")
+        val allUsers = db.userDao().observeAll().first()
+        val mgr = allUsers.first { it.email == "mgr@firoza.com" }
+        val dAdmin = allUsers.first { it.email == "dadmin@firoza.com" }
+
+        repo.manageUserAccess(owner.id, mgr.id, "dealer_manager", true, com.example.domain.ActionPermissions(), "Promote to manager", confirmed = true)
+        repo.manageUserAccess(owner.id, dAdmin.id, "dealer_admin", true, com.example.domain.ActionPermissions(), "Promote to dealer admin", confirmed = true)
+
+        repo.addRetailer(owner.id, "Prime Store", "01911002200", "Tongi", sr.id, creditLimit = 10000.0, defaultDiscountPercent = 2.0, paymentDueDays = 30)
+        val retailer = db.retailerDao().observeAll().first().first()
+
+        val req1 = repo.submitRetailerTermsChangeRequest(
+            actorId = sr.id,
+            retailerId = retailer.id,
+            proposedCreditLimit = 50000.0,
+            proposedDiscountPercent = 7.5,
+            proposedPaymentDueDays = 45,
+            reason = "High festive volume"
+        )
+
+        // Salesman cannot approve
+        var srDenied = false
+        try {
+            repo.reviewRetailerTermsChangeRequest(sr.id, req1.id, approve = true, reviewNote = "Self approve")
+        } catch (_: IllegalStateException) {
+            srDenied = true
+        }
+        assertTrue(srDenied)
+
+        // Dealer Manager cannot manage user access or export full backup
+        var mgrAccessDenied = false
+        try {
+            repo.manageUserAccess(mgr.id, sr.id, "dealer_admin", true, com.example.domain.ActionPermissions(), "Illegal promote", confirmed = true)
+        } catch (_: IllegalStateException) {
+            mgrAccessDenied = true
+        }
+        assertTrue(mgrAccessDenied)
+
+        var mgrBackupDenied = false
+        try {
+            repo.exportBusinessData(mgr.id)
+        } catch (_: IllegalStateException) {
+            mgrBackupDenied = true
+        }
+        assertTrue(mgrBackupDenied)
+
+        // Dealer Manager CAN approve retailer commercial terms
+        val approved = repo.reviewRetailerTermsChangeRequest(mgr.id, req1.id, approve = true, reviewNote = "Verified credit")
+        assertEquals("approved", approved.status)
+        val updatedRet = db.retailerDao().getById(retailer.id)!!
+        assertEquals(50000.0, updatedRet.creditLimit, 0.01)
+        assertEquals(7.5, updatedRet.defaultDiscountPercent, 0.01)
+        assertEquals(45, updatedRet.paymentDueDays)
+
+        // Dealer Admin can reject a request without altering existing terms
+        val req2 = repo.submitRetailerTermsChangeRequest(sr.id, retailer.id, 90000.0, 15.0, 90, "Too aggressive")
+        val rejected = repo.reviewRetailerTermsChangeRequest(dAdmin.id, req2.id, approve = false, reviewNote = "Exceeds policy")
+        assertEquals("rejected", rejected.status)
+        assertEquals(50000.0, db.retailerDao().getById(retailer.id)!!.creditLimit, 0.01)
+    }
+
+    @Test
+    fun `backup v6 exports assignments and approvals and FACTORY_FULL reset rolls back via safety snapshot`() = runTest {
+        val owner = repo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        val sr1 = db.userDao().observeAll().first().first { it.role == "salesman" }
+        repo.createSalesman(owner.id, fullName = "SR Backup", phone = "01733445566", email = "srback@firoza.com", password = "BackupSrPass#2026")
+        val sr2 = db.userDao().observeAll().first().first { it.email == "srback@firoza.com" }
+
+        repo.addProduct(owner.id, "Honor", "X9c", 29990.0, isSmartphone = true)
+        repo.addRetailer(
+            actorId = owner.id,
+            name = "Backup Telecom",
+            phone = "01611223344",
+            address = "Mirpur",
+            salesmanId = sr1.id,
+            creditLimit = 25000.0,
+            defaultDiscountPercent = 4.5,
+            paymentDueDays = 21,
+            extraAssignments = listOf(com.example.domain.RetailerAssignmentInput(sr2.id, "Honor", 15000.0, 4.5, 21))
+        )
+        val ret = db.retailerDao().observeAll().first().first()
+        repo.submitRetailerTermsChangeRequest(sr1.id, ret.id, 35000.0, 6.0, 28, "Seasonal expansion")
+
+        val export = repo.exportBusinessData(owner.id)
+        val preview = repo.inspectBackupJson(export.json)
+        assertTrue(preview.valid)
+        assertEquals(6, preview.version)
+        assertEquals("verified", preview.checksumStatus)
+        assertEquals(2, preview.counts["retailer_salesman_assignments"] ?: 0)
+        assertEquals(1, preview.counts["retailer_approval_requests"] ?: 0)
+
+        // Factory Full reset clears business tables + other users, keeps safety snapshot
+        repo.resetBusinessData(owner.id, FirozaRepository.RESET_PHRASE, export.backupId, ResetMode.FACTORY_FULL)
+        assertEquals(0, db.productDao().observeAll().first().size)
+        assertEquals(0, db.retailerDao().observeAll().first().size)
+        assertEquals(0, db.retailerAssignmentDao().observeAll().first().size)
+        assertEquals(0, db.retailerApprovalDao().observeAll().first().size)
+        assertEquals(1, db.userDao().observeAll().first().size)
+        assertNotNull(repo.safetySnapshotMetaFlow.first())
+
+        // Rollback restores all 19 tables atomically
+        repo.rollbackToLastSafetySnapshot(owner.id)
+        assertEquals(1, db.productDao().observeAll().first().size)
+        val restoredRet = db.retailerDao().observeAll().first().single()
+        assertEquals(4.5, restoredRet.defaultDiscountPercent, 0.01)
+        assertEquals(21, restoredRet.paymentDueDays)
+        assertEquals(2, db.retailerAssignmentDao().observeAll().first().size)
+        assertEquals(1, db.retailerApprovalDao().observeAll().first().size)
+        assertEquals(3, db.userDao().observeAll().first().size)
+    }
+
+    @Test
+    fun `approved terms propagate to inheriting SR assignments while preserving custom SR overrides`() = runTest {
+        val owner = repo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        val sr1 = db.userDao().observeAll().first().first { it.role == "salesman" }
+        repo.createSalesman(owner.id, fullName = "SR Custom", phone = "01744556677", email = "srcustom@firoza.com", password = "CustomSrPass#2026")
+        val sr2 = db.userDao().observeAll().first().first { it.email == "srcustom@firoza.com" }
+
+        repo.addProduct(owner.id, "Itel", "A70", 10000.0, isSmartphone = false)
+        val prod = db.productDao().observeAll().first().single()
+        repo.receiveStock(owner.id, prod.id, emptyList(), 5, "Transsion", "PO-TERM-1", null, 8000.0, "2026-12-01", null)
+        repo.issueStock(owner.id, sr1.id, listOf(CartLine(prod.id, prod.name, false, 3, 10000.0, emptyList())))
+
+        repo.addRetailer(
+            actorId = owner.id,
+            name = "Term Sync Store",
+            phone = "01812345678",
+            address = "Savar",
+            salesmanId = sr1.id,
+            creditLimit = 5000.0,
+            defaultDiscountPercent = 2.0,
+            paymentDueDays = 15,
+            extraAssignments = listOf(
+                com.example.domain.RetailerAssignmentInput(sr2.id, "Tecno", creditLimit = 25000.0, discountPercent = 6.0, paymentDueDays = 45)
+            )
+        )
+        val retailer = db.retailerDao().observeAll().first().single()
+
+        var blockedBeforeApproval = false
+        try {
+            repo.recordSale(sr1.id, retailer.id, listOf(CartLine(prod.id, prod.name, false, 1, 10000.0, emptyList())), paid = 0.0, onBehalfOfSalesmanId = sr1.id)
+        } catch (_: IllegalStateException) {
+            blockedBeforeApproval = true
+        }
+        assertTrue(blockedBeforeApproval)
+
+        val req = repo.submitRetailerTermsChangeRequest(sr1.id, retailer.id, 20000.0, 8.0, 30, "Approved festive limit")
+        repo.reviewRetailerTermsChangeRequest(owner.id, req.id, approve = true, reviewNote = "Approved")
+
+        val assigns = db.retailerAssignmentDao().getForRetailer(retailer.id)
+        val sr1Assign = assigns.first { it.salesmanId == sr1.id }
+        val sr2Assign = assigns.first { it.salesmanId == sr2.id }
+        assertEquals(20000.0, sr1Assign.creditLimit, 0.01)
+        assertEquals(8.0, sr1Assign.discountPercent, 0.01)
+        assertEquals(30, sr1Assign.paymentDueDays)
+
+        // Custom SR2 overrides stay untouched
+        assertEquals(25000.0, sr2Assign.creditLimit, 0.01)
+        assertEquals(6.0, sr2Assign.discountPercent, 0.01)
+        assertEquals(45, sr2Assign.paymentDueDays)
+
+        // SR1 balance row reflects approved terms and credit sale succeeds now
+        val sr1User = com.example.domain.CurrentUser.fromEntity(sr1)
+        val sr1Row = repo.observeRetailerBalances(sr1User).first().single { it.id == retailer.id }
+        assertEquals(20000.0, sr1Row.creditLimit, 0.01)
+        assertEquals(8.0, sr1Row.defaultDiscountPercent, 0.01)
+        assertEquals(30, sr1Row.paymentDueDays)
+
+        val saleId = repo.recordSale(sr1.id, retailer.id, listOf(CartLine(prod.id, prod.name, false, 1, 10000.0, emptyList())), paid = 0.0, onBehalfOfSalesmanId = sr1.id)
+        assertTrue(saleId.isNotBlank())
+    }
+
+    @Test
+    fun `widget snapshot gross profit and return counts match dashboard insights after sales returns`() = runTest {
+        val owner = repo.signIn(FirozaRepository.DEMO_OWNER_EMAIL, FirozaRepository.DEMO_OWNER_PASS)
+        val sr = db.userDao().observeAll().first().first { it.role == "salesman" }
+
+        repo.addProduct(owner.id, "Itel", "it2175", 2000.0, isSmartphone = false)
+        val prod = db.productDao().observeAll().first().single()
+        repo.receiveStock(owner.id, prod.id, emptyList(), 10, "Transsion", "PO-W1", null, 1500.0, "2026-12-01", null)
+        repo.issueStock(owner.id, sr.id, listOf(CartLine(prod.id, prod.name, false, 5, 2000.0, emptyList())))
+
+        repo.addRetailer(owner.id, "Widget Parity Store", "01955667788", "Uttara", sr.id)
+        val retailer = db.retailerDao().observeAll().first().single()
+
+        val saleId = repo.recordSale(
+            actorId = sr.id,
+            retailerId = retailer.id,
+            cart = listOf(CartLine(prod.id, prod.name, false, 4, 2000.0, emptyList())),
+            paid = 4000.0,
+            discount = 200.0,
+            onBehalfOfSalesmanId = sr.id
+        )
+
+        repo.recordSalesReturn(owner.id, saleId, prod.id, null, 1, 2000.0, "refund_stock", null, "Good condition return")
+        repo.recordSalesReturn(owner.id, saleId, prod.id, null, 1, 2000.0, "damaged_rma", null, "Defective speaker")
+
+        val insights = repo.observeDashboardInsights(owner).first()
+        val snap = repo.loadWidgetSnapshot()
+
+        assertEquals(insights.knownGrossProfit, snap.knownGrossProfit, 0.01)
+        assertEquals(insights.returnedQty, snap.returnedQty)
+        assertEquals(insights.damagedQty, snap.damagedQty)
+        assertEquals(1, snap.returnedQty)
+        assertEquals(1, snap.damagedQty)
+    }
 }

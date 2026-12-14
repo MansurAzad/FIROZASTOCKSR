@@ -148,6 +148,8 @@ fun SettingsScreen(
     expenses: List<ExpenseEntity> = emptyList(),
     salesReturns: List<SalesReturnEntity> = emptyList(),
     purchaseReturns: List<PurchaseReturnEntity> = emptyList(),
+    assignmentCount: Int = 0,
+    approvalCount: Int = 0,
     auditLogs: List<BusinessAuditEntity>,
     overdueDaysThreshold: Int = 30,
     alertsEnabled: Boolean = true,
@@ -258,7 +260,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${user.fullName} (${user.email})", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${str(StrKey.role)}: ${if (user.isAdmin) str(StrKey.ownerRole) else str(StrKey.salesmanRole)}",
+                        "${str(StrKey.role)}: ${userRoleDisplayLabel(user.role)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -517,8 +519,8 @@ fun SettingsScreen(
                 }
             }
 
-            // Owner-only Business Rules, Alerts & Owner Security PIN
-            if (user.isAdmin) {
+            // Owner / Super Admin Business Rules, Alerts & Owner Security PIN
+            if (user.isSuperOrOwner) {
                 FirozaSectionCard(title = str(StrKey.businessRules)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
@@ -669,8 +671,8 @@ fun SettingsScreen(
                 }
             }
 
-            // Owner-only 360° Backup, Auto-Safety Rollback, Restore, Reset, Account Corrections & Audit Log
-            if (user.isAdmin) {
+            // Owner / Super Admin 360° Backup, Auto-Safety Rollback, Restore, Reset, Account Corrections & Audit Log
+            if (user.isSuperOrOwner) {
                 val restorePreview = remember(loadedRestoreJson) {
                     if (loadedRestoreJson.isBlank()) null else onInspectBackupJson(loadedRestoreJson)
                 }
@@ -708,6 +710,8 @@ fun SettingsScreen(
                                     BackupCountBadge(if (bn) "প্রোডাক্ট" else "Products", productCount)
                                     BackupCountBadge("IMEI", imeis.size)
                                     BackupCountBadge(if (bn) "ডিলার" else "Retailers", retailerCount)
+                                    BackupCountBadge(str(StrKey.assignmentsLabel), assignmentCount)
+                                    BackupCountBadge(str(StrKey.approvalsLabel), approvalCount)
                                     BackupCountBadge(if (bn) "রসিদ" else "Receipts", stockReceipts.size)
                                     BackupCountBadge(if (bn) "বিক্রি" else "Sales", sales.size)
                                     BackupCountBadge(if (bn) "খরচ" else "Expenses", expenses.size)
@@ -948,6 +952,10 @@ fun SettingsScreen(
                                             BackupCountBadge(if (bn) "প্রোডাক্ট" else "Products", restorePreview.counts["products"] ?: 0)
                                             BackupCountBadge("IMEI", restorePreview.counts["imei_units"] ?: 0)
                                             BackupCountBadge(if (bn) "ডিলার" else "Retailers", restorePreview.counts["retailers"] ?: 0)
+                                            val assignCnt = restorePreview.counts["retailer_salesman_assignments"] ?: 0
+                                            if (assignCnt > 0) BackupCountBadge(str(StrKey.assignmentsLabel), assignCnt)
+                                            val appCnt = restorePreview.counts["retailer_approval_requests"] ?: 0
+                                            if (appCnt > 0) BackupCountBadge(str(StrKey.approvalsLabel), appCnt)
                                             BackupCountBadge(if (bn) "রসিদ" else "Receipts", restorePreview.counts["stock_receipts"] ?: 0)
                                             BackupCountBadge(if (bn) "বিক্রি" else "Sales", restorePreview.counts["sales"] ?: 0)
                                             BackupCountBadge(if (bn) "খরচ" else "Expenses", restorePreview.counts["expenses"] ?: 0)

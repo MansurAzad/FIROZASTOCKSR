@@ -107,7 +107,7 @@ fun UserAccessScreen(
                 u.email.lowercase().contains(q) ||
                 (u.phone?.lowercase()?.contains(q) == true)
             val matchFilter = when (filterMode) {
-                "admin" -> u.role == "admin"
+                "admin" -> u.role in CurrentUser.APPROVER_ROLES
                 "salesman" -> u.role == "salesman"
                 "inactive" -> !u.active
                 else -> true
@@ -116,7 +116,7 @@ fun UserAccessScreen(
         }
     }
 
-    val ownerCount = remember(users) { users.count { it.role == "admin" && it.active } }
+    val ownerCount = remember(users) { users.count { it.role in CurrentUser.APPROVER_ROLES && it.active } }
     val activeCount = remember(users) { users.count { it.active } }
     val userById = remember(users) { users.associateBy { it.id } }
 
@@ -212,9 +212,21 @@ fun UserAccessScreen(
                                     }
                                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         StatusPill(
-                                            text = if (u.role == "admin") str(StrKey.ownerRole) else str(StrKey.salesmanRole),
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            text = userRoleDisplayLabel(u.role),
+                                            containerColor = if (u.role in CurrentUser.SUPER_OR_OWNER_ROLES) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else if (u.role in CurrentUser.APPROVER_ROLES) {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            },
+                                            contentColor = if (u.role in CurrentUser.SUPER_OR_OWNER_ROLES) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else if (u.role in CurrentUser.APPROVER_ROLES) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
                                         StatusPill(
                                             text = if (u.active) str(StrKey.active) else str(StrKey.inactive),
@@ -224,8 +236,8 @@ fun UserAccessScreen(
                                     }
                                 }
 
-                                val permSummary = if (u.role == "admin") {
-                                    "${str(StrKey.allData)} (${str(StrKey.ownerRole)})"
+                                val permSummary = if (u.role in CurrentUser.APPROVER_ROLES) {
+                                    "${str(StrKey.allData)} (${userRoleDisplayLabel(u.role)})"
                                 } else {
                                     listOfNotNull(
                                         if (u.permSales) str(StrKey.sales) else null,
@@ -382,28 +394,21 @@ fun UserAccessScreen(
 
             Text(str(StrKey.role), fontWeight = FontWeight.SemiBold)
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !isSelf) { role = "admin" }
-                        .padding(end = 10.dp)
-                ) {
-                    RadioButton(selected = role == "admin", onClick = { role = "admin" }, enabled = !isSelf)
-                    Text(str(StrKey.ownerRole))
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !isSelf) { role = "salesman" }
-                        .padding(end = 10.dp)
-                ) {
-                    RadioButton(selected = role == "salesman", onClick = { role = "salesman" }, enabled = !isSelf)
-                    Text(str(StrKey.salesmanRole))
+                CurrentUser.ALL_ROLES.forEach { roleCode ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isSelf) { role = roleCode }
+                            .padding(end = 8.dp)
+                            .testTag("access_role_$roleCode")
+                    ) {
+                        RadioButton(selected = role == roleCode, onClick = { role = roleCode }, enabled = !isSelf)
+                        Text(userRoleDisplayLabel(roleCode), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
 
@@ -501,6 +506,15 @@ fun UserAccessScreen(
             }
         }
     }
+}
+
+@Composable
+fun userRoleDisplayLabel(role: String): String = when (role) {
+    "admin" -> str(StrKey.ownerRole)
+    "super_admin" -> str(StrKey.superAdminRole)
+    "dealer_admin" -> str(StrKey.dealerAdminRole)
+    "dealer_manager" -> str(StrKey.dealerManagerRole)
+    else -> str(StrKey.salesmanRole)
 }
 
 @Composable

@@ -153,9 +153,7 @@ fun QuickSaleOverlayForm(
         )
     }
 
-    val eligibleRetailers = remember(retailers, selectedSalesmanId, user.isAdmin) {
-        if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
-    }
+    val eligibleRetailers = retailers
     var selectedRetailerId by remember(initialRetailerId, eligibleRetailers) {
         mutableStateOf(
             initialRetailerId?.takeIf { id -> eligibleRetailers.any { it.id == id } }
@@ -166,9 +164,17 @@ fun QuickSaleOverlayForm(
     val selectedRetailer = remember(eligibleRetailers, selectedRetailerId) {
         eligibleRetailers.find { it.id == selectedRetailerId }
     }
+    val activeSrBreakdown = remember(selectedRetailer, selectedSalesmanId) {
+        selectedRetailer?.assignedSalesmen?.find { it.salesmanId == selectedSalesmanId }
+    }
+    val effectiveDiscountPct = activeSrBreakdown?.discountPercent ?: selectedRetailer?.defaultDiscountPercent ?: 0.0
+    val effectiveSrLimit = activeSrBreakdown?.creditLimit ?: 0.0
+    val effectiveSrDue = activeSrBreakdown?.due ?: 0.0
 
     var cart by remember { mutableStateOf<List<CartLine>>(emptyList()) }
     var paidInput by remember { mutableStateOf("") }
+    var discountInput by remember(selectedRetailer?.id, selectedSalesmanId) { mutableStateOf("") }
+    var discountManual by remember(selectedRetailer?.id, selectedSalesmanId) { mutableStateOf(false) }
     var autoAddedInitial by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialImei, selectedSalesmanId, products) {
@@ -200,7 +206,16 @@ fun QuickSaleOverlayForm(
             .groupBy { it.productId }
             .mapValues { (_, list) -> list.map { it.imei }.sorted() }
     }
-    val saleTotal = remember(cart) { cart.sumOf { it.qty * it.unitPrice } }
+    val cartSubtotal = remember(cart) { cart.sumOf { it.qty * it.unitPrice } }
+    LaunchedEffect(cartSubtotal, selectedRetailer?.id, selectedSalesmanId, effectiveDiscountPct, discountManual) {
+        if (!discountManual && effectiveDiscountPct > 0.0 && cartSubtotal > 0.0) {
+            discountInput = Formatters.moneyInput(cartSubtotal * effectiveDiscountPct / 100.0)
+        } else if (!discountManual && (effectiveDiscountPct <= 0.0 || cartSubtotal <= 0.0)) {
+            discountInput = ""
+        }
+    }
+    val discountVal = (discountInput.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    val saleTotal = (cartSubtotal - discountVal).coerceAtLeast(0.0)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (user.isAdmin && activeSalesmen.isNotEmpty()) {
@@ -290,31 +305,72 @@ fun QuickSaleOverlayForm(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AssistChip(
-                            onClick = { paidInput = saleTotal.toLong().toString() },
+                            onClick = { paidInput = Formatters.moneyInput(saleTotal) },
                             label = { Text(str(StrKey.quickPayAllChip)) }
                         )
                         AssistChip(
                             onClick = { paidInput = "0" },
                             label = { Text(str(StrKey.creditSaleChip)) }
                         )
+                        if (effectiveDiscountPct > 0.0 && cartSubtotal > 0.0) {
+                            AssistChip(
+                                onClick = {
+                                    discountManual = false
+                                    discountInput = Formatters.moneyInput(cartSubtotal * effectiveDiscountPct / 100.0)
+                                },
+                                label = { Text("${str(StrKey.applyRetailerDiscount)} (${Formatters.percent(effectiveDiscountPct)}%)") }
+                            )
+                        }
                     }
-                    OutlinedTextField(
-                        value = paidInput,
-                        onValueChange = { paidInput = it; onError(null) },
-                        label = { Text(str(StrKey.paid)) },
-                        singleLine = true,
-                        shape = FirozaFieldShape,
-                        colors = firozaFieldColors(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
+                    FirozaResponsivePair(
+                        spacing = 8.dp,
+                        first = { mod ->
+                            OutlinedTextField(
+                                value = discountInput,
+                                onValueChange = { discountInput = it; discountManual = true; onError(null) },
+                                label = { Text(str(StrKey.discount)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = mod
+                            )
+                        },
+                        second = { mod ->
+                            OutlinedTextField(
+                                value = paidInput,
+                                onValueChange = { paidInput = it; onError(null) },
+                                label = { Text(str(StrKey.paid)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = mod
+                            )
+                        }
                     )
                     val paidVal = (paidInput.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    val saleDue = (saleTotal - paidVal).coerceAtLeast(0.0)
+                    val srExceeded = selectedRetailer != null && effectiveSrLimit > 0.0 && (effectiveSrDue + saleDue) > effectiveSrLimit + 0.01
+                    val retExceeded = selectedRetailer != null && selectedRetailer.creditLimit > 0.0 && (selectedRetailer.due + saleDue) > selectedRetailer.creditLimit + 0.01
                     Text(
-                        text = "${str(StrKey.due)}: ${Formatters.money((saleTotal - paidVal).coerceAtLeast(0.0))}",
+                        text = "${str(StrKey.due)}: ${Formatters.money(saleDue)}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (saleTotal - paidVal > 0.01) semantic.warning else semantic.success
+                        color = if (saleDue > 0.01) semantic.warning else semantic.success
                     )
+                    if (srExceeded || retExceeded) {
+                        Text(
+                            text = if (srExceeded) {
+                                "${str(StrKey.creditLimitExceeded)}: ${Formatters.money(effectiveSrDue + saleDue)} > ${Formatters.money(effectiveSrLimit)}"
+                            } else {
+                                "${str(StrKey.creditLimitExceeded)}: ${Formatters.money(selectedRetailer.due + saleDue)} > ${Formatters.money(selectedRetailer.creditLimit)}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }
@@ -336,6 +392,7 @@ fun QuickSaleOverlayForm(
                             retailerId = selectedRetailerId,
                             cart = cart,
                             paid = paidVal,
+                            discount = discountVal,
                             onBehalfOfSalesmanId = if (user.isAdmin) selectedSalesmanId else null
                         )
                         onCompleted(if (bn) "বিক্রি সম্পন্ন হয়েছে!" else "Sale completed!")
@@ -369,9 +426,8 @@ fun CollectPaymentOverlayForm(
     val lang = LocalAppLang.current
     val bn = lang == AppLang.BN
     val scope = rememberCoroutineScope()
-    val eligible = remember(retailers, user) {
-        val scoped = if (user.isAdmin) retailers else retailers.filter { it.salesmanId == user.id }
-        scoped.sortedByDescending { it.due }
+    val eligible = remember(retailers) {
+        retailers.sortedByDescending { it.due }
     }
     var selectedId by remember(initialRetailerId, eligible) {
         mutableStateOf(
@@ -382,8 +438,20 @@ fun CollectPaymentOverlayForm(
         )
     }
     val selected = remember(eligible, selectedId) { eligible.find { it.id == selectedId } }
-    var amount by remember(selectedId) {
-        mutableStateOf(selected?.due?.takeIf { it > 0.01 }?.toLong()?.toString() ?: "")
+    var paySrId by remember(selectedId, selected?.assignedSalesmen) {
+        mutableStateOf(
+            selected?.assignedSalesmen?.maxByOrNull { it.due }?.salesmanId
+                ?: selected?.salesmanId
+                ?: user.id
+        )
+    }
+    val selectedDue = if (user.canApproveRetailerTerms && selected != null && selected.assignedSalesmen.isNotEmpty()) {
+        selected.assignedSalesmen.find { it.salesmanId == paySrId }?.due ?: selected.due
+    } else {
+        selected?.due ?: 0.0
+    }
+    var amount by remember(selectedId, paySrId) {
+        mutableStateOf(selectedDue.takeIf { it > 0.01 }?.let { Formatters.moneyInput(it) } ?: "")
     }
     var note by remember { mutableStateOf("") }
 
@@ -396,6 +464,17 @@ fun CollectPaymentOverlayForm(
             onSelect = { selectedId = it.id }
         )
 
+        if (user.canApproveRetailerTerms && selected != null && selected.assignedSalesmen.size > 1) {
+            val chosenSr = selected.assignedSalesmen.find { it.salesmanId == paySrId } ?: selected.assignedSalesmen.first()
+            OverlayPickerDropdown(
+                label = str(StrKey.selectSrAccount),
+                selectedText = "${chosenSr.salesmanName}${chosenSr.brandScope.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""} · ${Formatters.money(chosenSr.due)}",
+                items = selected.assignedSalesmen,
+                itemLabel = { "${it.salesmanName}${it.brandScope.takeIf { b -> b.isNotBlank() }?.let { b -> " ($b)" } ?: ""} · ${Formatters.money(it.due)}" },
+                onSelect = { paySrId = it.salesmanId }
+            )
+        }
+
         if (selected != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -403,14 +482,14 @@ fun CollectPaymentOverlayForm(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${str(StrKey.totalDue)}: ${Formatters.money(selected.due)}",
+                    text = "${str(StrKey.totalDue)}: ${Formatters.money(selectedDue)}",
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (selected.due > 0.01) MaterialTheme.colorScheme.error else LocalSemanticColors.current.success,
+                    color = if (selectedDue > 0.01) MaterialTheme.colorScheme.error else LocalSemanticColors.current.success,
                     fontWeight = FontWeight.Bold
                 )
-                if (selected.due > 0.01) {
+                if (selectedDue > 0.01) {
                     AssistChip(
-                        onClick = { amount = Formatters.moneyInput(selected.due) },
+                        onClick = { amount = Formatters.moneyInput(selectedDue) },
                         label = { Text(str(StrKey.fullDueChip)) }
                     )
                 }
@@ -455,7 +534,13 @@ fun CollectPaymentOverlayForm(
                     onSetBusy(true)
                     onError(null)
                     try {
-                        repo.collectRetailerPayment(user.id, selectedId, amt, note.ifBlank { null })
+                        repo.collectRetailerPayment(
+                            actorId = user.id,
+                            retailerId = selectedId,
+                            amount = amt,
+                            note = note.ifBlank { null },
+                            salesmanId = if (user.canApproveRetailerTerms) paySrId else null
+                        )
                         onCompleted(if (bn) "টাকা আদায় সম্পন্ন হয়েছে!" else "Payment collected!")
                     } catch (e: Exception) {
                         onError(e.message ?: "Collection failed")
@@ -464,7 +549,7 @@ fun CollectPaymentOverlayForm(
                     }
                 }
             },
-            enabled = !busy && selectedId.isNotBlank() && (selected?.due ?: 0.0) > 0.01,
+            enabled = !busy && selectedId.isNotBlank() && selectedDue > 0.01,
             shape = FirozaButtonShape,
             modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {

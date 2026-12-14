@@ -65,14 +65,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.AssignmentInd
+import androidx.compose.material.icons.filled.AssignmentReturn
+import androidx.compose.material.icons.filled.Tune
+import com.example.data.local.ImeiUnitEntity
+import com.example.data.local.RetailerApprovalRequestEntity
 import com.example.data.local.RetailerPaymentEntity
+import com.example.data.local.RetailerSalesmanAssignmentEntity
+import com.example.data.local.SalesReturnEntity
 import com.example.data.local.UserEntity
 import com.example.domain.BusinessInfo
 import com.example.domain.CurrentUser
+import com.example.domain.GroupedDueSummaryRow
 import com.example.domain.ReceiptItemLine
 import com.example.domain.RecordUpdateValues
+import com.example.domain.RetailerAssignmentInput
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerLedgerEntry
+import com.example.domain.SaleHistoryRow
+import com.example.domain.SalesReturnHistoryRow
 import com.example.i18n.LocalAppLang
 import com.example.i18n.StrKey
 import com.example.i18n.str
@@ -88,6 +103,12 @@ import com.example.ui.components.PermissionDisabledBanner
 import com.example.ui.components.RecordActionDialog
 import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
+import com.example.ui.components.RetailerApprovalsAndReturnsSection
+import com.example.ui.components.RetailerAssignmentsDialog
+import com.example.ui.components.RetailerClosingBalanceSection
+import com.example.ui.components.RetailerGroupedAndCustomReportsSection
+import com.example.ui.components.RetailerProductReturnDialog
+import com.example.ui.components.RetailerTermsRequestDialog
 import com.example.ui.components.StatCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
@@ -97,6 +118,7 @@ import com.example.util.PrintAndExport
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RetailersScreen(
     user: CurrentUser,
@@ -113,7 +135,21 @@ fun RetailersScreen(
     onCollectPayment: (retailerId: String, amount: Double, note: String?, onPaid: (RetailerPaymentEntity) -> Unit) -> Unit,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
     onStartSale: (retailerId: String) -> Unit = {},
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    assignments: List<RetailerSalesmanAssignmentEntity> = emptyList(),
+    approvals: List<RetailerApprovalRequestEntity> = emptyList(),
+    saleHistoryRows: List<SaleHistoryRow> = emptyList(),
+    salesReturns: List<SalesReturnEntity> = emptyList(),
+    salesReturnHistory: List<SalesReturnHistoryRow> = emptyList(),
+    brandDueSummaries: List<GroupedDueSummaryRow> = emptyList(),
+    allImeis: List<ImeiUnitEntity> = emptyList(),
+    observeLedgerFiltered: ((retailerId: String, fromDate: String, toDate: String, salesmanFilterId: String?) -> Flow<List<RetailerLedgerEntry>>)? = null,
+    onAddRetailerWithTerms: ((name: String, phone: String?, address: String?, salesmanId: String, creditLimit: Double, discountPercent: Double, paymentDueDays: Int, extraAssignments: List<RetailerAssignmentInput>) -> Unit)? = null,
+    onCollectPaymentForSr: ((retailerId: String, amount: Double, note: String?, salesmanId: String?, onPaid: (RetailerPaymentEntity) -> Unit) -> Unit)? = null,
+    onSaveAssignments: (retailerId: String, primarySalesmanId: String, assignments: List<RetailerAssignmentInput>, reason: String) -> Unit = { _, _, _, _ -> },
+    onSubmitTermsChange: (retailerId: String, creditLimit: Double, discountPercent: Double, paymentDueDays: Int, reason: String) -> Unit = { _, _, _, _, _ -> },
+    onReviewTermsChange: (requestId: String, approve: Boolean, reviewNote: String?) -> Unit = { _, _, _ -> },
+    onRecordSalesReturn: (saleId: String, productId: String, imei: String?, qty: Int, refundAmount: Double, resolution: String, replacementImei: String?, note: String?) -> Unit = { _, _, _, _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val lang = LocalAppLang.current
@@ -122,6 +158,9 @@ fun RetailersScreen(
 
     val salesmen = remember(users) { users.filter { it.role == "salesman" && it.active } }
     val userById = remember(users) { users.associateBy { it.id } }
+
+    // 0 = Directory & Ledger, 1 = Closing Balance Sheet, 2 = Grouped & Custom Reports, 3 = Approvals & Returns
+    var activeTab by remember { mutableIntStateOf(0) }
 
     var search by remember { mutableStateOf("") }
     var dueOnly by remember { mutableStateOf(initialDueOnly) }
@@ -132,6 +171,8 @@ fun RetailersScreen(
     var newPhone by remember { mutableStateOf("") }
     var newAddress by remember { mutableStateOf("") }
     var newCreditLimit by remember { mutableStateOf("") }
+    var newDiscountPct by remember { mutableStateOf("") }
+    var newDueDays by remember { mutableStateOf("30") }
     var newSalesmanId by remember(salesmen, user) {
         mutableStateOf(if (user.isAdmin) (salesmen.firstOrNull()?.id ?: user.id) else user.id)
     }
@@ -143,23 +184,31 @@ fun RetailersScreen(
             dueOnly = initialDueOnly
             if (initialRetailerId != null) {
                 expandedId = initialRetailerId
+                activeTab = 0
             }
         }
     }
     var editRetailer by remember { mutableStateOf<RetailerBalanceRow?>(null) }
     var deleteRetailer by remember { mutableStateOf<RetailerBalanceRow?>(null) }
+    var assignTargetRetailer by remember { mutableStateOf<RetailerBalanceRow?>(null) }
+    var termsTargetRetailer by remember { mutableStateOf<RetailerBalanceRow?>(null) }
+    var returnTargetRetailer by remember { mutableStateOf<RetailerBalanceRow?>(null) }
     var editPayment by remember { mutableStateOf<RetailerLedgerEntry?>(null) }
     var deletePayment by remember { mutableStateOf<RetailerLedgerEntry?>(null) }
     var deleteSale by remember { mutableStateOf<RetailerLedgerEntry?>(null) }
+
+    val pendingApprovalsCount = remember(approvals) { approvals.count { it.status == "pending" } }
 
     val filtered = remember(retailers, search, dueOnly, filterSalesmanId) {
         val q = search.trim().lowercase()
         retailers.filter { r ->
             val matchQ = q.isEmpty() || r.name.lowercase().contains(q) ||
                 (r.phone?.lowercase()?.contains(q) == true) ||
-                (r.address?.lowercase()?.contains(q) == true)
+                (r.address?.lowercase()?.contains(q) == true) ||
+                r.assignedSalesmen.any { it.salesmanName.lowercase().contains(q) || it.brandScope.lowercase().contains(q) }
             val matchDue = !dueOnly || r.due > 0.01
-            val matchSm = filterSalesmanId == null || r.salesmanId == filterSalesmanId
+            val matchSm = filterSalesmanId == null || r.salesmanId == filterSalesmanId ||
+                r.assignedSalesmen.any { it.salesmanId == filterSalesmanId }
             matchQ && matchDue && matchSm
         }
     }
@@ -188,6 +237,100 @@ fun RetailersScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        item(key = "retailer_mode_tabs") {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 880.dp)
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                    label = { Text(str(StrKey.directoryAndLedgerTab)) },
+                    modifier = Modifier.testTag("retailer_tab_directory")
+                )
+                FilterChip(
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                    label = { Text(str(StrKey.closingBalanceSheet)) },
+                    modifier = Modifier.testTag("retailer_tab_closing")
+                )
+                FilterChip(
+                    selected = activeTab == 2,
+                    onClick = { activeTab = 2 },
+                    label = { Text(str(StrKey.dueReports)) },
+                    modifier = Modifier.testTag("retailer_tab_reports")
+                )
+                FilterChip(
+                    selected = activeTab == 3,
+                    onClick = { activeTab = 3 },
+                    label = {
+                        Text(
+                            if (pendingApprovalsCount > 0) "${str(StrKey.approvalsAndReturnsTab)} ($pendingApprovalsCount)"
+                            else str(StrKey.approvalsAndReturnsTab)
+                        )
+                    },
+                    modifier = Modifier.testTag("retailer_tab_approvals_returns")
+                )
+            }
+        }
+
+        if (!user.canApproveRetailerTerms) {
+            item(key = "sr_isolation_banner") {
+                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    StatusPill(
+                        text = str(StrKey.srIsolatedLedger),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
+        if (activeTab == 1) {
+            item(key = "closing_balance_tab") {
+                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    RetailerClosingBalanceSection(
+                        user = user,
+                        businessInfo = businessInfo,
+                        retailers = retailers,
+                        users = users,
+                        onShowToast = onShowToast
+                    )
+                }
+            }
+        } else if (activeTab == 2) {
+            item(key = "grouped_reports_tab") {
+                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    RetailerGroupedAndCustomReportsSection(
+                        user = user,
+                        businessInfo = businessInfo,
+                        retailers = retailers,
+                        users = users,
+                        brandDueSummaries = brandDueSummaries,
+                        onShowToast = onShowToast
+                    )
+                }
+            }
+        } else if (activeTab == 3) {
+            item(key = "approvals_returns_tab") {
+                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    RetailerApprovalsAndReturnsSection(
+                        user = user,
+                        businessInfo = businessInfo,
+                        retailers = retailers,
+                        approvals = approvals,
+                        returnHistory = salesReturnHistory,
+                        busy = busy,
+                        onReviewApproval = onReviewTermsChange,
+                        onOpenReturnForRetailer = { returnTargetRetailer = it },
+                        onRequestTermsForRetailer = { termsTargetRetailer = it }
+                    )
+                }
+            }
+        } else {
         item(key = "total_due_card") {
             Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
                 StatCard(
@@ -239,7 +382,7 @@ fun RetailersScreen(
                                     )
                                 }
                             )
-                            if (user.isAdmin) {
+                            if (user.canApproveRetailerTerms) {
                                 if (salesmen.isNotEmpty()) {
                                     val selectedSm = salesmen.find { it.id == newSalesmanId }
                                     FirozaEntityDropdown(
@@ -271,15 +414,60 @@ fun RetailersScreen(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.fillMaxWidth().testTag("retailer_credit_limit_input")
                                 )
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 260.dp,
+                                    spacing = 8.dp,
+                                    first = { mod ->
+                                        OutlinedTextField(
+                                            value = newDiscountPct,
+                                            onValueChange = { newDiscountPct = it },
+                                            label = { Text(str(StrKey.discountPercent)) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = mod.testTag("retailer_discount_input")
+                                        )
+                                    },
+                                    second = { mod ->
+                                        OutlinedTextField(
+                                            value = newDueDays,
+                                            onValueChange = { newDueDays = it.filter(Char::isDigit) },
+                                            label = { Text(str(StrKey.paymentDueDays)) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = mod.testTag("retailer_due_days_input")
+                                        )
+                                    }
+                                )
                             }
                             Button(
                                 onClick = {
                                     val limitVal = newCreditLimit.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                                    onAddRetailer(newName, newPhone.ifBlank { null }, newAddress.ifBlank { null }, newSalesmanId, limitVal)
+                                    val discVal = newDiscountPct.trim().toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+                                    val dueDaysVal = newDueDays.trim().toIntOrNull()?.coerceIn(1, 365) ?: 30
+                                    if (onAddRetailerWithTerms != null) {
+                                        onAddRetailerWithTerms(
+                                            newName,
+                                            newPhone.ifBlank { null },
+                                            newAddress.ifBlank { null },
+                                            newSalesmanId,
+                                            limitVal,
+                                            discVal,
+                                            dueDaysVal,
+                                            emptyList()
+                                        )
+                                    } else {
+                                        onAddRetailer(newName, newPhone.ifBlank { null }, newAddress.ifBlank { null }, newSalesmanId, limitVal)
+                                    }
                                     newName = ""
                                     newPhone = ""
                                     newAddress = ""
                                     newCreditLimit = ""
+                                    newDiscountPct = ""
+                                    newDueDays = "30"
                                 },
                                 enabled = !busy && newName.isNotBlank(),
                                 shape = FirozaButtonShape,
@@ -312,15 +500,23 @@ fun RetailersScreen(
                 val quickRet = dueRetailers.find { it.id == quickRetId } ?: dueRetailers.firstOrNull()
                 var quickAmt by remember(quickRet?.id) { mutableStateOf("") }
                 var quickNote by remember(quickRet?.id) { mutableStateOf("") }
+                var quickSrId by remember(quickRet?.id) {
+                    mutableStateOf(
+                        quickRet?.assignedSalesmen?.firstOrNull { it.due > 0.005 }?.salesmanId
+                            ?: quickRet?.salesmanId
+                            ?: user.id
+                    )
+                }
 
                 Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
                     FirozaSectionCard(
                         title = str(StrKey.quickCollectTitle),
                         headerAction = quickRet?.let { qr ->
                             {
+                                val selectedSrDue = qr.assignedSalesmen.find { it.salesmanId == quickSrId }?.due ?: qr.due
                                 AssistChip(
-                                    onClick = { quickAmt = Formatters.moneyInput(qr.due) },
-                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(qr.due)})") }
+                                    onClick = { quickAmt = Formatters.moneyInput(selectedSrDue) },
+                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(selectedSrDue)})") }
                                 )
                             }
                         }
@@ -349,6 +545,21 @@ fun RetailersScreen(
                                 onSelect = { quickRetId = it.id },
                                 modifier = Modifier.fillMaxWidth().testTag("retailer_quick_collect_dropdown")
                             )
+                            if (user.canApproveRetailerTerms && quickRet != null && quickRet.assignedSalesmen.isNotEmpty()) {
+                                val srOptions = quickRet.assignedSalesmen
+                                val chosenSr = srOptions.find { it.salesmanId == quickSrId } ?: srOptions.first()
+                                FirozaEntityDropdown(
+                                    label = str(StrKey.selectSrAccount),
+                                    selectedText = "${chosenSr.salesmanName}${chosenSr.brandScope.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""} · ${Formatters.money(chosenSr.due)}",
+                                    items = srOptions,
+                                    itemLabel = { "${it.salesmanName}${it.brandScope.takeIf { b -> b.isNotBlank() }?.let { b -> " ($b)" } ?: ""}" },
+                                    itemSubLabel = { "${str(StrKey.due)}: ${Formatters.money(it.due)}" },
+                                    isSelected = { it.salesmanId == quickSrId },
+                                    leadingIcon = Icons.Default.Person,
+                                    onSelect = { quickSrId = it.salesmanId },
+                                    modifier = Modifier.fillMaxWidth().testTag("retailer_quick_collect_sr_dropdown")
+                                )
+                            }
                             FirozaResponsivePair(
                                 minTwoColumnWidth = 280.dp,
                                 spacing = 8.dp,
@@ -384,9 +595,17 @@ fun RetailersScreen(
                                         onShowToast("Positive amount required")
                                         return@Button
                                     }
-                                    onCollectPayment(target.id, amt, quickNote.ifBlank { null }) {
-                                        quickAmt = ""
-                                        quickNote = ""
+                                    val srToCredit = if (user.canApproveRetailerTerms) quickSrId else null
+                                    if (onCollectPaymentForSr != null) {
+                                        onCollectPaymentForSr(target.id, amt, quickNote.ifBlank { null }, srToCredit) {
+                                            quickAmt = ""
+                                            quickNote = ""
+                                        }
+                                    } else {
+                                        onCollectPayment(target.id, amt, quickNote.ifBlank { null }) {
+                                            quickAmt = ""
+                                            quickNote = ""
+                                        }
                                     }
                                 },
                                 enabled = !busy && quickRet != null && quickAmt.isNotBlank(),
@@ -443,7 +662,7 @@ fun RetailersScreen(
                         onClick = { dueOnly = !dueOnly },
                         label = { Text(str(StrKey.dueOnly)) }
                     )
-                    if (user.isAdmin && salesmen.isNotEmpty()) {
+                    if (user.canApproveRetailerTerms && salesmen.isNotEmpty()) {
                         val allSmLabel = str(StrKey.allSalesmen)
                         val filterItems = remember(salesmen) { listOf<UserEntity?>(null) + salesmen }
                         val selectedSmText = filterSalesmanId?.let { userById[it]?.fullName } ?: allSmLabel
@@ -473,6 +692,13 @@ fun RetailersScreen(
                 val isExpanded = expandedId == r.id
                 var payAmountText by remember(r.id) { mutableStateOf("") }
                 var payNoteText by remember(r.id) { mutableStateOf("") }
+                var paySrId by remember(r.id, r.assignedSalesmen) {
+                    mutableStateOf(
+                        r.assignedSalesmen.firstOrNull { it.due > 0.005 }?.salesmanId
+                            ?: r.salesmanId
+                    )
+                }
+                var ledgerSrFilter by remember(r.id) { mutableStateOf<String?>(null) }
                 var fromDate by remember(r.id) { mutableStateOf("") }
                 var toDate by remember(r.id) { mutableStateOf("") }
                 var page by remember(r.id) { mutableIntStateOf(0) }
@@ -575,6 +801,36 @@ fun RetailersScreen(
                                     }
                                 }
 
+                                if (r.defaultDiscountPercent > 0.0 || r.paymentDueDays != 30) {
+                                    Text(
+                                        text = "${str(StrKey.discountPercent)}: ${Formatters.percent(r.defaultDiscountPercent)}% · ${str(StrKey.paymentDueDays)}: ${r.paymentDueDays} ${str(StrKey.days)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (r.assignedSalesmen.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        r.assignedSalesmen.forEach { br ->
+                                            val brandPart = br.brandScope.takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
+                                            StatusPill(
+                                                text = "${br.salesmanName}$brandPart: ${Formatters.money(br.due)}",
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                contentColor = if (br.due > 0.01) MaterialTheme.colorScheme.error else semantic.success
+                                            )
+                                        }
+                                    }
+                                }
+                                if (r.pendingApprovalsCount > 0) {
+                                    StatusPill(
+                                        text = "${str(StrKey.pendingApprovals)}: ${r.pendingApprovalsCount}",
+                                        containerColor = semantic.warningContainer,
+                                        contentColor = semantic.warning
+                                    )
+                                }
+
                                 if (user.isAdmin || (user.permissions.retailerManage && r.salesmanId == user.id)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                         RecordActionsInline(
@@ -590,19 +846,53 @@ fun RetailersScreen(
                                 if (isExpanded) {
                                     HorizontalDivider()
 
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (!r.blocked && (user.isAdmin || user.permissions.sales)) {
                                             OutlinedButton(
                                                 onClick = { onStartSale(r.id) },
                                                 shape = FirozaButtonShape,
-                                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("retailer_new_sale_btn_${r.id}")
+                                                modifier = Modifier.heightIn(min = 44.dp).testTag("retailer_new_sale_btn_${r.id}")
                                             ) {
                                                 Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
                                                 Text(str(StrKey.newSale))
+                                            }
+                                        }
+                                        if (user.canApproveRetailerTerms || user.permissions.returns) {
+                                            OutlinedButton(
+                                                onClick = { returnTargetRetailer = r },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 44.dp).testTag("retailer_return_btn_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.AssignmentReturn, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.returnFromRetailer))
+                                            }
+                                        }
+                                        if (user.canApproveRetailerTerms) {
+                                            OutlinedButton(
+                                                onClick = { assignTargetRetailer = r },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 44.dp).testTag("retailer_assign_sr_btn_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.AssignmentInd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.assignSalesmen))
+                                            }
+                                        }
+                                        if (user.canApproveRetailerTerms || user.permissions.retailerManage) {
+                                            OutlinedButton(
+                                                onClick = { termsTargetRetailer = r },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.heightIn(min = 44.dp).testTag("retailer_terms_req_btn_${r.id}")
+                                            ) {
+                                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.requestTermsChange))
                                             }
                                         }
                                         if (!r.phone.isNullOrBlank()) {
@@ -642,21 +932,38 @@ fun RetailersScreen(
 
                                     // Collect payment form (allowed even if retailer is blocked!)
                                     if (user.isAdmin || user.permissions.collectPayment) {
+                                        val selectedPayDue = if (user.canApproveRetailerTerms && r.assignedSalesmen.isNotEmpty()) {
+                                            r.assignedSalesmen.find { it.salesmanId == paySrId }?.due ?: r.due
+                                        } else r.due
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(str(StrKey.collectPayment), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                            if (r.due > 0.005) {
+                                            if (selectedPayDue > 0.005) {
                                                 AssistChip(
                                                     onClick = {
-                                                        payAmountText = if (r.due % 1.0 == 0.0) r.due.toLong().toString()
-                                                        else String.format(java.util.Locale.US, "%.2f", r.due)
+                                                        payAmountText = if (selectedPayDue % 1.0 == 0.0) selectedPayDue.toLong().toString()
+                                                        else String.format(java.util.Locale.US, "%.2f", selectedPayDue)
                                                     },
-                                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(r.due)})") }
+                                                    label = { Text("${str(StrKey.fullDueChip)} (${Formatters.money(selectedPayDue)})") }
                                                 )
                                             }
+                                        }
+                                        if (user.canApproveRetailerTerms && r.assignedSalesmen.size > 1) {
+                                            val chosenPaySr = r.assignedSalesmen.find { it.salesmanId == paySrId } ?: r.assignedSalesmen.first()
+                                            FirozaEntityDropdown(
+                                                label = str(StrKey.selectSrAccount),
+                                                selectedText = "${chosenPaySr.salesmanName}${chosenPaySr.brandScope.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""} · ${Formatters.money(chosenPaySr.due)}",
+                                                items = r.assignedSalesmen,
+                                                itemLabel = { "${it.salesmanName}${it.brandScope.takeIf { b -> b.isNotBlank() }?.let { b -> " ($b)" } ?: ""}" },
+                                                itemSubLabel = { "${str(StrKey.due)}: ${Formatters.money(it.due)}" },
+                                                isSelected = { it.salesmanId == paySrId },
+                                                leadingIcon = Icons.Default.Person,
+                                                onSelect = { paySrId = it.salesmanId },
+                                                modifier = Modifier.fillMaxWidth().testTag("retailer_pay_sr_dropdown_${r.id}")
+                                            )
                                         }
                                         FirozaResponsivePair(
                                             minTwoColumnWidth = 280.dp,
@@ -692,12 +999,20 @@ fun RetailersScreen(
                                                     onShowToast("Positive amount required")
                                                     return@Button
                                                 }
-                                                onCollectPayment(r.id, amt, payNoteText.ifBlank { null }) {
-                                                    payAmountText = ""
-                                                    payNoteText = ""
+                                                val srToCredit = if (user.canApproveRetailerTerms) paySrId else null
+                                                if (onCollectPaymentForSr != null) {
+                                                    onCollectPaymentForSr(r.id, amt, payNoteText.ifBlank { null }, srToCredit) {
+                                                        payAmountText = ""
+                                                        payNoteText = ""
+                                                    }
+                                                } else {
+                                                    onCollectPayment(r.id, amt, payNoteText.ifBlank { null }) {
+                                                        payAmountText = ""
+                                                        payNoteText = ""
+                                                    }
                                                 }
                                             },
-                                            enabled = !busy && payAmountText.isNotBlank() && r.due > 0.005,
+                                            enabled = !busy && payAmountText.isNotBlank() && selectedPayDue > 0.005,
                                             shape = FirozaButtonShape,
                                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("retailer_collect_btn_${r.id}")
                                         ) {
@@ -707,8 +1022,29 @@ fun RetailersScreen(
                                         PermissionDisabledBanner(modifier = Modifier.testTag("collect_payment_disabled_banner"))
                                     }
 
-                                    val ledger by remember(r.id, fromDate, toDate) {
-                                        observeLedger(r.id, fromDate, toDate)
+                                    if (user.canApproveRetailerTerms && r.assignedSalesmen.size > 1) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = ledgerSrFilter == null,
+                                                onClick = { ledgerSrFilter = null; page = 0 },
+                                                label = { Text(str(StrKey.allSrsView)) }
+                                            )
+                                            r.assignedSalesmen.forEach { br ->
+                                                FilterChip(
+                                                    selected = ledgerSrFilter == br.salesmanId,
+                                                    onClick = { ledgerSrFilter = br.salesmanId; page = 0 },
+                                                    label = { Text(br.salesmanName) }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val ledger by remember(r.id, fromDate, toDate, ledgerSrFilter) {
+                                        observeLedgerFiltered?.invoke(r.id, fromDate, toDate, ledgerSrFilter)
+                                            ?: observeLedger(r.id, fromDate, toDate)
                                     }.collectAsState(initial = emptyList())
 
                                     Row(
@@ -798,7 +1134,10 @@ fun RetailersScreen(
                                                                     color = if (e.entryType == "return") semantic.warning else MaterialTheme.colorScheme.onSurface
                                                                 )
                                                                 Text(
-                                                                    Formatters.formatDateTime(e.createdAt),
+                                                                    listOfNotNull(
+                                                                        Formatters.formatDateTime(e.createdAt),
+                                                                        e.salesmanName
+                                                                    ).joinToString(" · "),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                                 )
@@ -833,17 +1172,21 @@ fun RetailersScreen(
                                                                     OutlinedButton(
                                                                         onClick = {
                                                                             scope.launch {
+                                                                                val entrySrName = e.salesmanName
+                                                                                    ?: userById[e.salesmanId]?.fullName
+                                                                                    ?: userById[r.salesmanId]?.fullName
+                                                                                    ?: ""
                                                                                 if (e.entryType == "sale") {
                                                                                     val items = onLoadSaleItems(e.id)
                                                                                     PrintAndExport.printSaleInvoice(
                                                                                         context, lang, businessInfo, e.id, e.createdAt,
-                                                                                        r.name, r.phone, userById[r.salesmanId]?.fullName ?: "",
+                                                                                        r.name, r.phone, entrySrName,
                                                                                         items, e.total ?: 0.0, e.paid ?: 0.0
                                                                                     )
                                                                                 } else {
                                                                                     PrintAndExport.printMoneyReceipt(
                                                                                         context, lang, businessInfo, e.id, e.createdAt,
-                                                                                        r.name, userById[r.salesmanId]?.fullName ?: user.fullName,
+                                                                                        r.name, entrySrName.ifBlank { user.fullName },
                                                                                         e.amount ?: 0.0, e.note
                                                                                     )
                                                                                 }
@@ -858,17 +1201,21 @@ fun RetailersScreen(
                                                                     OutlinedButton(
                                                                         onClick = {
                                                                             scope.launch {
+                                                                                val entrySrName = e.salesmanName
+                                                                                    ?: userById[e.salesmanId]?.fullName
+                                                                                    ?: userById[r.salesmanId]?.fullName
+                                                                                    ?: ""
                                                                                 if (e.entryType == "sale") {
                                                                                     val items = onLoadSaleItems(e.id)
                                                                                     PrintAndExport.shareSaleInvoicePdf(
                                                                                         context, lang, businessInfo, e.id, e.createdAt,
-                                                                                        r.name, r.phone, userById[r.salesmanId]?.fullName ?: "",
+                                                                                        r.name, r.phone, entrySrName,
                                                                                         items, e.total ?: 0.0, 0.0, 0.0, e.total ?: 0.0, e.paid ?: 0.0
                                                                                     )
                                                                                 } else {
                                                                                     PrintAndExport.shareMoneyReceiptPdf(
                                                                                         context, lang, businessInfo, e.id, e.createdAt,
-                                                                                        r.name, userById[r.salesmanId]?.fullName ?: user.fullName,
+                                                                                        r.name, entrySrName.ifBlank { user.fullName },
                                                                                         e.amount ?: 0.0, e.note
                                                                                     )
                                                                                 }
@@ -922,9 +1269,50 @@ fun RetailersScreen(
                         }
             }
         }
+        }
         item(key = "bottom_spacer") {
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    assignTargetRetailer?.let { r ->
+        RetailerAssignmentsDialog(
+            retailer = r,
+            salesmen = salesmen,
+            existingAssignments = assignments,
+            onDismiss = { assignTargetRetailer = null },
+            onSave = { primarySr, list, reason ->
+                onSaveAssignments(r.id, primarySr, list, reason)
+                assignTargetRetailer = null
+            }
+        )
+    }
+
+    termsTargetRetailer?.let { r ->
+        RetailerTermsRequestDialog(
+            retailer = r,
+            onDismiss = { termsTargetRetailer = null },
+            onSubmit = { lim, disc, days, reason ->
+                onSubmitTermsChange(r.id, lim, disc, days, reason)
+                termsTargetRetailer = null
+            }
+        )
+    }
+
+    returnTargetRetailer?.let { r ->
+        RetailerProductReturnDialog(
+            retailer = r,
+            user = user,
+            saleHistoryRows = saleHistoryRows,
+            existingReturns = salesReturns,
+            allImeis = allImeis,
+            onLoadSaleItems = onLoadSaleItems,
+            onDismiss = { returnTargetRetailer = null },
+            onSubmit = { saleId, pid, imei, qty, refundAmt, res, replImei, note ->
+                onRecordSalesReturn(saleId, pid, imei, qty, refundAmt, res, replImei, note)
+                returnTargetRetailer = null
+            }
+        )
     }
 
     editRetailer?.let { r ->
@@ -936,8 +1324,11 @@ fun RetailersScreen(
             initialField2 = r.phone ?: "",
             initialField3 = r.address ?: "",
             initialExtra1 = if (r.creditLimit > 0.0) Formatters.moneyInput(r.creditLimit) else "",
+            initialExtra2 = if (r.defaultDiscountPercent > 0.0) Formatters.percent(r.defaultDiscountPercent) else "",
+            initialExtra3 = r.paymentDueDays.toString(),
             initialSalesmanId = r.salesmanId,
-            salesmen = if (user.isAdmin) salesmen else emptyList(),
+            salesmen = if (user.canApproveRetailerTerms) salesmen else emptyList(),
+            canEditTerms = user.canApproveRetailerTerms,
             onDismiss = { editRetailer = null },
             onConfirmEdit = { values, reason ->
                 onManageRecord("retailers", r.id, "update", values, reason)

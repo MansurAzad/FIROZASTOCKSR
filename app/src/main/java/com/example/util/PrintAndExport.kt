@@ -24,7 +24,9 @@ import com.example.domain.BusinessInfo
 import com.example.domain.OverdueRetailer
 import com.example.domain.ProductStockRow
 import com.example.domain.ReceiptItemLine
+import com.example.domain.RetailerClosingBalanceRow
 import com.example.domain.RetailerLedgerEntry
+import com.example.domain.SalesReturnHistoryRow
 import com.example.domain.SalesmanSummaryData
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
@@ -714,6 +716,181 @@ object PrintAndExport {
         val safeName = balance.supplier.replace(Regex("[^A-Za-z0-9_-]"), "_").take(14).ifBlank { "Supplier" }
         val file = renderA4LinesToPdf(context, business, "${t(StrKey.supplierLedger)} - ${balance.supplier}", lines, "Firoza_Supplier_$safeName.pdf")
         sharePdfFile(context, file, t(StrKey.supplierLedger))
+    }
+
+    fun printClosingBalanceReport(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        title: String,
+        subtitle: String,
+        rows: List<RetailerClosingBalanceRow>
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val totalSales = rows.sumOf { it.salesTotal }
+        val totalPaid = rows.sumOf { it.paidTotal }
+        val totalReturns = rows.sumOf { it.returnsTotal }
+        val totalClosing = rows.sumOf { it.closingBalance }
+        val rowsHtml = rows.joinToString("") { r ->
+            """
+                <tr>
+                  <td>${esc(r.retailerName)}${if (!r.phone.isNullOrBlank()) "<br/><small>${esc(r.phone)}</small>" else ""}</td>
+                  <td>${esc(r.salesmanSummary.ifBlank { "-" })}</td>
+                  <td class="num">${esc(Formatters.money(r.salesTotal))}</td>
+                  <td class="num">${esc(Formatters.money(r.paidTotal))}</td>
+                  <td class="num">${esc(Formatters.money(r.returnsTotal))}</td>
+                  <td class="num"><strong>${esc(Formatters.money(r.closingBalance))}</strong></td>
+                  <td class="num">${r.paymentDueDays} ${esc(t(StrKey.days))} / ${Formatters.percent(r.discountPercent)}%</td>
+                </tr>
+            """.trimIndent()
+        }
+        val body = """
+            <p>${esc(subtitle)}</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>${esc(t(StrKey.retailers))}</th>
+                  <th>${esc(t(StrKey.assignedSrAndBrand))}</th>
+                  <th class="num">${esc(t(StrKey.sales))}</th>
+                  <th class="num">${esc(t(StrKey.paid))}</th>
+                  <th class="num">${esc(t(StrKey.returned))}</th>
+                  <th class="num">${esc(t(StrKey.closingBalance))}</th>
+                  <th class="num">${esc(t(StrKey.creditTerms))}</th>
+                </tr>
+              </thead>
+              <tbody>$rowsHtml</tbody>
+              <tfoot>
+                <tr>
+                  <th colspan="2">${esc(t(StrKey.total))} (${rows.size})</th>
+                  <th class="num">${esc(Formatters.money(totalSales))}</th>
+                  <th class="num">${esc(Formatters.money(totalPaid))}</th>
+                  <th class="num">${esc(Formatters.money(totalReturns))}</th>
+                  <th class="num">${esc(Formatters.money(totalClosing))}</th>
+                  <th></th>
+                </tr>
+              </tfoot>
+            </table>
+        """.trimIndent()
+        printHtml(context, "Firoza_Closing_Balance", wrapHtmlDocument(context, business, title, body))
+    }
+
+    fun shareClosingBalancePdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        title: String,
+        subtitle: String,
+        rows: List<RetailerClosingBalanceRow>
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val lines = mutableListOf(
+            subtitle,
+            "${t(StrKey.retailers)}: ${rows.size} | ${t(StrKey.closingBalance)}: ${Formatters.money(rows.sumOf { it.closingBalance })}",
+            "------------------------------------------------------------"
+        )
+        rows.forEach { r ->
+            lines += "${r.retailerName} (${r.phone ?: "-"}) | ${r.salesmanSummary}"
+            lines += "  ${t(StrKey.sales)}: ${Formatters.money(r.salesTotal)} | ${t(StrKey.paid)}: ${Formatters.money(r.paidTotal)} | ${t(StrKey.returned)}: ${Formatters.money(r.returnsTotal)} | ${t(StrKey.closingBalance)}: ${Formatters.money(r.closingBalance)}"
+        }
+        val file = renderA4LinesToPdf(context, business, title, lines, "Firoza_Closing_Balances.pdf")
+        sharePdfFile(context, file, title)
+    }
+
+    fun buildClosingBalanceCsvBytes(
+        lang: AppLang,
+        rows: List<RetailerClosingBalanceRow>
+    ): ByteArray {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val headers = listOf(
+            t(StrKey.retailers),
+            t(StrKey.phone),
+            t(StrKey.assignedSrAndBrand),
+            t(StrKey.sales),
+            t(StrKey.paid),
+            t(StrKey.returned),
+            t(StrKey.closingBalance),
+            t(StrKey.creditLimit),
+            t(StrKey.discountPercent),
+            t(StrKey.paymentDueDays),
+            t(StrKey.due)
+        )
+        val data = rows.map { r ->
+            listOf(
+                r.retailerName,
+                r.phone ?: "",
+                r.salesmanSummary,
+                r.salesTotal.toString(),
+                r.paidTotal.toString(),
+                r.returnsTotal.toString(),
+                r.closingBalance.toString(),
+                r.creditLimit.toString(),
+                r.discountPercent.toString(),
+                r.paymentDueDays.toString(),
+                if (r.blocked) t(StrKey.blocked) else if (r.closingBalance > 0.01) t(StrKey.currentDueStatus) else t(StrKey.settledStatus)
+            )
+        }
+        return buildCsvBytes(headers, data)
+    }
+
+    fun printReturnCreditNote(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        row: SalesReturnHistoryRow
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val resLabel = when (row.resolution) {
+            "refund_stock" -> t(StrKey.refundToStock)
+            "damaged_rma" -> t(StrKey.damagedRma)
+            else -> t(StrKey.warrantyReplace)
+        }
+        val body = """
+            <div class="meta">
+              <div><strong>${esc(t(StrKey.date))}:</strong> ${esc(Formatters.formatDateTime(row.createdAt))}</div>
+              <div><strong>ID:</strong> ${esc(row.id.take(8))} • <strong>Invoice:</strong> ${esc(row.saleId.take(8))}</div>
+            </div>
+            <table>
+              <tr><th>${esc(t(StrKey.retailers))}</th><td>${esc(row.retailerName)}</td></tr>
+              <tr><th>${esc(t(StrKey.salesman))}</th><td>${esc(row.salesmanName)}</td></tr>
+              <tr><th>${esc(t(StrKey.products))}</th><td>${esc(row.productName)}${if (!row.imei.isNullOrBlank()) " (IMEI: ${esc(row.imei)})" else ""}</td></tr>
+              <tr><th>${esc(t(StrKey.qty))}</th><td>${row.qty}</td></tr>
+              <tr><th>${esc(t(StrKey.returnResolution))}</th><td>${esc(resLabel)}${if (!row.replacementImei.isNullOrBlank()) " → ${esc(row.replacementImei)}" else ""}</td></tr>
+              <tr><th>${esc(t(StrKey.returnAmountLabel))}</th><td><strong>${esc(Formatters.money(row.refundAmount))}</strong></td></tr>
+              ${if (!row.note.isNullOrBlank()) "<tr><th>${esc(t(StrKey.note))}</th><td>${esc(row.note)}</td></tr>" else ""}
+            </table>
+            <div class="sig">
+              <div>${esc(t(StrKey.salesmen))}</div>
+              <div>${esc(t(StrKey.retailers))}</div>
+            </div>
+        """.trimIndent()
+        printHtml(context, "Firoza_Return_${row.id.take(8)}", wrapHtmlDocument(context, business, t(StrKey.returnCreditNote), body))
+    }
+
+    fun shareReturnCreditNotePdf(
+        context: Context,
+        lang: AppLang,
+        business: BusinessInfo,
+        row: SalesReturnHistoryRow
+    ) {
+        val t = { k: StrKey -> I18nDict.get(k, lang) }
+        val resLabel = when (row.resolution) {
+            "refund_stock" -> t(StrKey.refundToStock)
+            "damaged_rma" -> t(StrKey.damagedRma)
+            else -> t(StrKey.warrantyReplace)
+        }
+        val lines = mutableListOf(
+            "${t(StrKey.date)}: ${Formatters.formatDateTime(row.createdAt)}",
+            "${t(StrKey.retailers)}: ${row.retailerName}",
+            "${t(StrKey.salesman)}: ${row.salesmanName}",
+            "${t(StrKey.products)}: ${row.productName} x${row.qty}",
+            "${t(StrKey.returnResolution)}: $resLabel",
+            "${t(StrKey.returnAmountLabel)}: ${Formatters.money(row.refundAmount)}"
+        )
+        if (!row.imei.isNullOrBlank()) lines += "IMEI: ${row.imei}"
+        if (!row.replacementImei.isNullOrBlank()) lines += "${t(StrKey.replacementImei)}: ${row.replacementImei}"
+        if (!row.note.isNullOrBlank()) lines += "${t(StrKey.note)}: ${row.note}"
+        val file = renderA4LinesToPdf(context, business, t(StrKey.returnCreditNote), lines, "Firoza_Return_${row.id.take(8)}.pdf")
+        sharePdfFile(context, file, t(StrKey.returnCreditNote))
     }
 
     private fun renderA4LinesToPdf(

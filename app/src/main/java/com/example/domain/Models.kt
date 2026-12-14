@@ -31,11 +31,22 @@ data class CurrentUser(
     val role: String,
     val active: Boolean,
     val isAdmin: Boolean,
-    val permissions: ActionPermissions
+    val permissions: ActionPermissions,
+    val isSuperOrOwner: Boolean = false,
+    val canApproveRetailerTerms: Boolean = false
 ) {
     companion object {
+        val SUPER_OR_OWNER_ROLES = setOf("admin", "super_admin")
+        val APPROVER_ROLES = setOf("admin", "super_admin", "dealer_admin", "dealer_manager")
+        val ALL_ROLES = listOf("admin", "super_admin", "dealer_admin", "dealer_manager", "salesman")
+
+        fun isSuperOrOwnerRole(role: String): Boolean = role in SUPER_OR_OWNER_ROLES
+        fun isApproverRole(role: String): Boolean = role in APPROVER_ROLES
+
         fun fromEntity(user: UserEntity): CurrentUser {
-            val isAdmin = user.active && user.role == "admin"
+            val isSuperOrOwner = user.active && isSuperOrOwnerRole(user.role)
+            val canApprove = user.active && isApproverRole(user.role)
+            val isAdmin = canApprove
             val perms = if (!user.active) {
                 ActionPermissions(false, false, false, false)
             } else if (isAdmin) {
@@ -56,7 +67,9 @@ data class CurrentUser(
                 role = user.role,
                 active = user.active,
                 isAdmin = isAdmin,
-                permissions = perms
+                permissions = perms,
+                isSuperOrOwner = isSuperOrOwner,
+                canApproveRetailerTerms = canApprove
             )
         }
     }
@@ -226,6 +239,28 @@ data class ImeiLifecycleReport(
     val returnNotes: List<String>
 )
 
+data class RetailerAssignmentInput(
+    val salesmanId: String,
+    val brandScope: String = "",
+    val creditLimit: Double = 0.0,
+    val discountPercent: Double = 0.0,
+    val paymentDueDays: Int = 30
+)
+
+data class RetailerSalesmanBreakdown(
+    val salesmanId: String,
+    val salesmanName: String,
+    val brandScope: String,
+    val creditLimit: Double,
+    val discountPercent: Double,
+    val paymentDueDays: Int,
+    val salesTotal: Double,
+    val paidTotal: Double,
+    val returnsTotal: Double,
+    val due: Double,
+    val active: Boolean = true
+)
+
 data class RetailerBalanceRow(
     val id: String,
     val name: String,
@@ -237,7 +272,11 @@ data class RetailerBalanceRow(
     val returnsTotal: Double = 0.0,
     val due: Double,
     val creditLimit: Double = 0.0,
-    val blocked: Boolean
+    val blocked: Boolean,
+    val defaultDiscountPercent: Double = 0.0,
+    val paymentDueDays: Int = 30,
+    val assignedSalesmen: List<RetailerSalesmanBreakdown> = emptyList(),
+    val pendingApprovalsCount: Int = 0
 )
 
 data class RetailerLedgerEntry(
@@ -247,7 +286,59 @@ data class RetailerLedgerEntry(
     val total: Double?,
     val paid: Double?,
     val amount: Double?,
-    val note: String?
+    val note: String?,
+    val salesmanId: String = "",
+    val salesmanName: String? = null,
+    val saleId: String? = null,
+    val productName: String? = null,
+    val imei: String? = null,
+    val resolution: String? = null
+)
+
+data class RetailerClosingBalanceRow(
+    val retailerId: String,
+    val retailerName: String,
+    val phone: String?,
+    val address: String?,
+    val salesmanSummary: String,
+    val salesTotal: Double,
+    val returnsTotal: Double,
+    val paidTotal: Double,
+    val closingBalance: Double,
+    val creditLimit: Double,
+    val discountPercent: Double,
+    val paymentDueDays: Int,
+    val blocked: Boolean
+)
+
+data class GroupedDueSummaryRow(
+    val groupKey: String,
+    val groupLabel: String,
+    val subtitle: String,
+    val retailerCount: Int,
+    val salesTotal: Double,
+    val returnsTotal: Double,
+    val paidTotal: Double,
+    val totalDue: Double
+)
+
+data class SalesReturnHistoryRow(
+    val id: String,
+    val saleId: String,
+    val retailerId: String,
+    val retailerName: String,
+    val salesmanId: String,
+    val salesmanName: String,
+    val productId: String,
+    val productName: String,
+    val imei: String?,
+    val qty: Int,
+    val refundAmount: Double,
+    val resolution: String,
+    val replacementImei: String?,
+    val note: String?,
+    val createdBy: String,
+    val createdAt: Long
 )
 
 data class ReceiptItemLine(
@@ -393,7 +484,9 @@ sealed interface RecordUpdateValues {
         val phone: String?,
         val address: String?,
         val salesmanId: String? = null,
-        val creditLimit: Double? = null
+        val creditLimit: Double? = null,
+        val defaultDiscountPercent: Double? = null,
+        val paymentDueDays: Int? = null
     ) : RecordUpdateValues
     data class ProfileValues(
         val fullName: String,
