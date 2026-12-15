@@ -52,6 +52,7 @@ import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanSummaryData
 import com.example.domain.SecuritySettings
 import com.example.domain.SrBrandSalesAnalyticsRow
+import com.example.domain.SrDailyTaskSummary
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
 import com.example.i18n.AppLang
@@ -212,6 +213,11 @@ class MainViewModel(
     val dashboardInsights: StateFlow<DashboardInsights?> = currentUser.flatMapLatest { user ->
         if (user == null || !user.active) flowOf(null)
         else repo.observeDashboardInsights(user)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val srDailyTasks: StateFlow<SrDailyTaskSummary?> = currentUser.flatMapLatest { user ->
+        if (user == null || !user.active || user.isAdmin) flowOf(null)
+        else repo.observeSrDailyTaskSummary(user)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val saleHistoryRows: StateFlow<List<SaleHistoryRow>> = currentUser.flatMapLatest { user ->

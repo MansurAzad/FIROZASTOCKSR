@@ -174,7 +174,9 @@ enum class AppRoute(
 private data class NavDeepLinkContext(
     val retailerId: String? = null,
     val retailerDueOnly: Boolean = false,
+    val retailerSection: com.example.domain.RetailerNavSection = com.example.domain.RetailerNavSection.DEFAULT,
     val lowStockOnly: Boolean = false,
+    val openReceiveStock: Boolean = false,
     val salesmanId: String? = null,
     val supplierName: String? = null,
     val autoScan: Boolean = false,
@@ -349,7 +351,9 @@ private fun FirozaMainShell(
         route: AppRoute,
         retailerId: String? = null,
         retailerDueOnly: Boolean = false,
+        retailerSection: com.example.domain.RetailerNavSection = com.example.domain.RetailerNavSection.DEFAULT,
         lowStockOnly: Boolean = false,
+        openReceiveStock: Boolean = false,
         salesmanId: String? = null,
         supplierName: String? = null,
         autoScan: Boolean = false,
@@ -359,7 +363,9 @@ private fun FirozaMainShell(
         deepLink = NavDeepLinkContext(
             retailerId = retailerId,
             retailerDueOnly = retailerDueOnly,
+            retailerSection = retailerSection,
             lowStockOnly = lowStockOnly,
+            openReceiveStock = openReceiveStock,
             salesmanId = salesmanId,
             supplierName = supplierName,
             autoScan = autoScan,
@@ -559,6 +565,7 @@ private fun FirozaMainShell(
                         when (route) {
                             AppRoute.DASHBOARD -> {
                                 val dashboardInsights by viewModel.dashboardInsights.collectAsStateWithLifecycle()
+                                val srDailyTasks by viewModel.srDailyTasks.collectAsStateWithLifecycle()
                                 val salesmanRows by viewModel.salesmanDashboardRows.collectAsStateWithLifecycle()
                                 val dealerRisks by viewModel.dealerRisks.collectAsStateWithLifecycle()
                                 val srBrandAnalytics by viewModel.srBrandSalesAnalytics.collectAsStateWithLifecycle()
@@ -575,20 +582,26 @@ private fun FirozaMainShell(
                                     dealerRisks = dealerRisks,
                                     cloudSyncStatus = cloudSyncStatus,
                                     srBrandAnalytics = srBrandAnalytics,
+                                    srDailyTasks = srDailyTasks,
                                     busy = busy,
                                     onAssessRisk = { viewModel.assessDealerRisk(doneMsg) },
                                     onSetDealerBlock = { id, blocked -> viewModel.setDealerBlock(id, blocked, doneMsg) },
-                                    onNavigateToProducts = { lowOnly ->
-                                        navigateTo(AppRoute.PRODUCTS, lowStockOnly = lowOnly)
+                                    onNavigateToProducts = { lowOnly, openReceive ->
+                                        navigateTo(AppRoute.PRODUCTS, lowStockOnly = lowOnly, openReceiveStock = openReceive)
                                     },
                                     onNavigateToStockIssue = {
                                         navigateTo(AppRoute.STOCK_ISSUE)
                                     },
-                                    onNavigateToSales = {
-                                        navigateTo(AppRoute.SALES)
+                                    onNavigateToSales = { retId ->
+                                        navigateTo(AppRoute.SALES, retailerId = retId?.takeIf { it.isNotBlank() })
                                     },
-                                    onNavigateToRetailers = { retId, dueOnly ->
-                                        navigateTo(AppRoute.RETAILERS, retailerId = retId, retailerDueOnly = dueOnly)
+                                    onNavigateToRetailers = { retId, dueOnly, section ->
+                                        navigateTo(
+                                            AppRoute.RETAILERS,
+                                            retailerId = retId,
+                                            retailerDueOnly = dueOnly,
+                                            retailerSection = section
+                                        )
                                     },
                                     onNavigateToSalesmen = {
                                         navigateTo(AppRoute.SALESMEN)
@@ -601,6 +614,9 @@ private fun FirozaMainShell(
                                     },
                                     onNavigateToExpenses = {
                                         navigateTo(AppRoute.EXPENSES)
+                                    },
+                                    onNavigateToUserAccess = {
+                                        navigateTo(AppRoute.USER_ACCESS)
                                     },
                                     onOpenImeiTracker = { showImeiTracker = true },
                                     onSyncCloudNow = { viewModel.syncCloudNow(doneMsg) },
@@ -627,6 +643,7 @@ private fun FirozaMainShell(
                                     busy = busy,
                                     initialLowStockOnly = deepLink.lowStockOnly,
                                     initialSupplierName = deepLink.supplierName,
+                                    initialOpenReceive = deepLink.openReceiveStock,
                                     focusNonce = deepLink.nonce,
                                     onAddProduct = { name, model, price, smart ->
                                         viewModel.addProduct(name, model, price, smart, doneMsg)
@@ -738,6 +755,7 @@ private fun FirozaMainShell(
                                     busy = busy,
                                     initialRetailerId = deepLink.retailerId,
                                     initialDueOnly = deepLink.retailerDueOnly,
+                                    initialSection = deepLink.retailerSection,
                                     focusNonce = deepLink.nonce,
                                     observeLedger = { rid, f, t -> viewModel.observeRetailerLedger(rid, f, t) },
                                     onLoadSaleItems = { sid -> viewModel.getSaleReceiptItems(sid) },

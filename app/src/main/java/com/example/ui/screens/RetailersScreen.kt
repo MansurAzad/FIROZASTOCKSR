@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -88,6 +89,7 @@ import com.example.domain.RecordUpdateValues
 import com.example.domain.RetailerAssignmentInput
 import com.example.domain.RetailerBalanceRow
 import com.example.domain.RetailerLedgerEntry
+import com.example.domain.RetailerNavSection
 import com.example.domain.SaleHistoryRow
 import com.example.domain.SalesReturnHistoryRow
 import com.example.i18n.LocalAppLang
@@ -130,6 +132,7 @@ fun RetailersScreen(
     busy: Boolean,
     initialRetailerId: String? = null,
     initialDueOnly: Boolean = false,
+    initialSection: RetailerNavSection = RetailerNavSection.DEFAULT,
     focusNonce: Int = 0,
     observeLedger: (retailerId: String, fromDate: String, toDate: String) -> Flow<List<RetailerLedgerEntry>>,
     onLoadSaleItems: suspend (String) -> List<ReceiptItemLine>,
@@ -163,11 +166,26 @@ fun RetailersScreen(
     val salesmen = remember(users) { users.filter { it.role == "salesman" && it.active } }
     val userById = remember(users) { users.associateBy { it.id } }
 
+    val listState = rememberLazyListState()
     // 0 = Directory & Ledger, 1 = Closing Balance Sheet, 2 = Grouped & Custom Reports, 3 = Approvals & Returns
-    var activeTab by remember { mutableIntStateOf(0) }
+    var activeTab by remember {
+        mutableIntStateOf(
+            when (initialSection) {
+                RetailerNavSection.CLOSING_SHEET -> 1
+                RetailerNavSection.DUE_REPORTS -> 2
+                else -> 0
+            }
+        )
+    }
+    var addSectionExpanded by remember {
+        mutableStateOf(
+            initialSection != RetailerNavSection.QUICK_COLLECT &&
+                initialSection != RetailerNavSection.DUE_LIST
+        )
+    }
 
     var search by remember { mutableStateOf("") }
-    var dueOnly by remember { mutableStateOf(initialDueOnly) }
+    var dueOnly by remember { mutableStateOf(initialDueOnly || initialSection == RetailerNavSection.DUE_LIST) }
     var filterSalesmanId by remember { mutableStateOf<String?>(null) }
 
     // Add Retailer form
@@ -185,12 +203,41 @@ fun RetailersScreen(
 
     var expandedId by remember { mutableStateOf<String?>(initialRetailerId) }
 
-    LaunchedEffect(focusNonce, initialRetailerId, initialDueOnly) {
+    LaunchedEffect(focusNonce, initialRetailerId, initialDueOnly, initialSection) {
         if (focusNonce > 0) {
-            dueOnly = initialDueOnly
-            if (initialRetailerId != null) {
-                expandedId = initialRetailerId
-                activeTab = 0
+            dueOnly = initialDueOnly || initialSection == RetailerNavSection.DUE_LIST
+            when (initialSection) {
+                RetailerNavSection.CLOSING_SHEET -> {
+                    activeTab = 1
+                    listState.scrollToItem(0)
+                }
+                RetailerNavSection.DUE_REPORTS -> {
+                    activeTab = 2
+                    listState.scrollToItem(0)
+                }
+                RetailerNavSection.ADD_RETAILER -> {
+                    activeTab = 0
+                    addSectionExpanded = true
+                    listState.scrollToItem(0)
+                }
+                RetailerNavSection.QUICK_COLLECT -> {
+                    activeTab = 0
+                    addSectionExpanded = false
+                    expandedId = initialRetailerId
+                    listState.scrollToItem(0)
+                }
+                RetailerNavSection.DUE_LIST -> {
+                    activeTab = 0
+                    addSectionExpanded = false
+                    expandedId = initialRetailerId
+                    listState.scrollToItem(0)
+                }
+                RetailerNavSection.DEFAULT -> {
+                    activeTab = 0
+                    if (initialRetailerId != null) {
+                        expandedId = initialRetailerId
+                    }
+                }
             }
         }
     }
@@ -238,6 +285,7 @@ fun RetailersScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -354,6 +402,8 @@ fun RetailersScreen(
                         title = "${str(StrKey.add)} ${str(StrKey.retailers)}",
                         collapsible = true,
                         initialExpanded = true,
+                        expandedOverride = addSectionExpanded,
+                        onExpandedChange = { addSectionExpanded = it },
                         toggleTestTag = "retailer_add_section_toggle",
                         headerAction = {
                             OutlinedButton(
@@ -542,6 +592,13 @@ fun RetailersScreen(
                             ?: dueRetailers.firstOrNull()?.id
                             ?: ""
                     )
+                }
+                LaunchedEffect(focusNonce, initialRetailerId, dueRetailers) {
+                    if (initialRetailerId != null && dueRetailers.any { it.id == initialRetailerId }) {
+                        quickRetId = initialRetailerId
+                    } else if (quickRetId.isBlank() || dueRetailers.none { it.id == quickRetId }) {
+                        quickRetId = dueRetailers.firstOrNull()?.id ?: ""
+                    }
                 }
                 val quickRet = dueRetailers.find { it.id == quickRetId } ?: dueRetailers.firstOrNull()
                 var quickAmt by remember(quickRet?.id) { mutableStateOf("") }

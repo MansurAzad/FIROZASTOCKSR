@@ -60,6 +60,8 @@ import com.example.domain.SalesmanDashboardRow
 import com.example.domain.SalesmanProductHolding
 import com.example.domain.SalesmanSummaryData
 import com.example.domain.SecuritySettings
+import com.example.domain.SrCustomerTaskRow
+import com.example.domain.SrDailyTaskSummary
 import com.example.domain.SupplierBalanceRow
 import com.example.domain.SupplierLedgerEntry
 import com.example.data.remote.CloudSyncTransport
@@ -2687,6 +2689,95 @@ class FirozaRepository(
                 owesDealer = knownOwedCost - deposited,
                 owesDealerUnknownQty = unknownOwedQty,
                 unknownCostSoldQty = unknownSoldQty
+            )
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    }
+
+    fun observeSrDailyTaskSummary(user: CurrentUser): Flow<SrDailyTaskSummary> {
+        return combine(
+            observeRetailerBalances(user),
+            observeDashboardInsights(user),
+            allRetailerPaymentsFlow,
+            allDepositsFlow,
+            allMovementsFlow
+        ) { retailers, insights, payments, deposits, movements ->
+            val todayDhaka = LocalDate.now(Formatters.DHAKA_ZONE)
+            val overdueById = insights.overdue.associateBy { it.id }
+
+            val srPaymentsToday = payments.filter {
+                it.salesmanId == user.id &&
+                    Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate() == todayDhaka
+            }
+            val todayCollectedByRetailer = srPaymentsToday
+                .groupBy { it.retailerId }
+                .mapValues { (_, list) -> list.sumOf { it.amount } }
+
+            val pendingCustomers = mutableListOf<SrCustomerTaskRow>()
+            val completedCustomers = mutableListOf<SrCustomerTaskRow>()
+
+            for (r in retailers) {
+                val paidToday = todayCollectedByRetailer[r.id] ?: 0.0
+                val overdueInfo = overdueById[r.id]
+                val hasDue = r.due > 0.01
+                val didCollectToday = paidToday > 0.01
+
+                if (!hasDue && !didCollectToday) continue
+
+                val row = SrCustomerTaskRow(
+                    retailerId = r.id,
+                    retailerName = r.name,
+                    phone = r.phone,
+                    address = r.address,
+                    totalDue = r.due,
+                    todayCollected = paidToday,
+                    isOverdue = overdueInfo != null,
+                    overdueAgeDays = overdueInfo?.ageDays ?: 0,
+                    completedToday = didCollectToday
+                )
+                if (didCollectToday) {
+                    completedCustomers += row
+                } else {
+                    pendingCustomers += row
+                }
+            }
+
+            val sortedPending = pendingCustomers.sortedWith(
+                compareByDescending<SrCustomerTaskRow> { it.isOverdue }
+                    .thenByDescending { it.overdueAgeDays }
+                    .thenByDescending { it.totalDue }
+                    .thenBy { it.retailerName.lowercase() }
+            )
+            val sortedCompleted = completedCustomers.sortedWith(
+                compareByDescending<SrCustomerTaskRow> { it.todayCollected }
+                    .thenBy { it.retailerName.lowercase() }
+            )
+
+            val cashInHand = insights.cashInHand.coerceAtLeast(0.0)
+            val heldQty = insights.heldQty.coerceAtLeast(0)
+            val dealerSettlementPending = cashInHand > 0.01 || heldQty > 0
+
+            val todayDeposited = deposits.filter {
+                it.salesmanId == user.id &&
+                    Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate() == todayDhaka
+            }.sumOf { it.amount }
+            val todayReturnedQty = movements.filter {
+                it.salesmanId == user.id &&
+                    (it.kind == "return" || it.kind == "damage") &&
+                    Instant.ofEpochMilli(it.createdAt).atZone(Formatters.DHAKA_ZONE).toLocalDate() == todayDhaka
+            }.sumOf { it.qty }
+            val dealerSettlementDoneToday = !dealerSettlementPending &&
+                (todayDeposited > 0.01 || todayReturnedQty > 0 || insights.todaySales > 0.01)
+
+            SrDailyTaskSummary(
+                pendingCustomers = sortedPending,
+                completedCustomersToday = sortedCompleted,
+                dealerSettlementPending = dealerSettlementPending,
+                dealerSettlementDoneToday = dealerSettlementDoneToday,
+                cashInHand = cashInHand,
+                heldQty = heldQty,
+                todayCollectedTotal = srPaymentsToday.sumOf { it.amount },
+                todaySalesTotal = insights.todaySales,
+                totalCustomerDue = retailers.sumOf { it.due }
             )
         }.flowOn(Dispatchers.Default).distinctUntilChanged()
     }

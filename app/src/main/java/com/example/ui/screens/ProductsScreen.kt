@@ -143,6 +143,7 @@ fun ProductsScreen(
     busy: Boolean,
     initialLowStockOnly: Boolean = false,
     initialSupplierName: String? = null,
+    initialOpenReceive: Boolean = false,
     focusNonce: Int = 0,
     onAddProduct: (name: String, model: String?, price: Double, isSmartphone: Boolean) -> Unit,
     onAddProductsBatch: (drafts: List<NewProductDraft>) -> Unit = { drafts ->
@@ -203,7 +204,7 @@ fun ProductsScreen(
     LaunchedEffect(focusNonce) {
         if (focusNonce > 0) {
             lowStockOnly = initialLowStockOnly
-            if (!initialSupplierName.isNullOrBlank() && products.isNotEmpty()) {
+            if ((!initialSupplierName.isNullOrBlank() || initialOpenReceive) && products.isNotEmpty()) {
                 receiveInitialSupplier = initialSupplierName
                 receiveInitialProduct = products.firstOrNull()
                 showReceiveDialog = true

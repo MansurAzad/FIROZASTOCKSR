@@ -489,7 +489,27 @@ enum class StrKey {
     openingBalance,
     openingDateLabel,
     excelImportSummary,
-    excelNoValidRows
+    excelNoValidRows,
+    dailyPendingTasks,
+    tasksRemainingBadge,
+    allDailyTasksDone,
+    allDailyTasksDoneSub,
+    dealerSettlementTaskTitle,
+    dealerSettlementTaskPendingSub,
+    completedTodayLabel,
+    collectNowShort,
+    sellNowShort,
+    customerDueListAction,
+    dueReportsAction,
+    myStockCashAction,
+    dailyExpenseAction,
+    addRetailerAction,
+    sellProductAction,
+    collectDueAction,
+    remainingDueLabel,
+    paidTodayLabel,
+    dealerHouseLabel,
+    viewAllPendingCustomers
 }
 
 object I18nDict {
@@ -1054,7 +1074,27 @@ object I18nDict {
         StrKey.openingBalance to ("ওপেনিং ব্যালান্স (পূর্বের বাকি)" to "Opening Balance (Prev Due)"),
         StrKey.openingDateLabel to ("বাকির তারিখ (YYYY-MM-DD)" to "Opening Date (YYYY-MM-DD)"),
         StrKey.excelImportSummary to ("ইমপোর্ট প্রিভিউ ও যাচাইকরণ" to "Import Preview & Validation"),
-        StrKey.excelNoValidRows to ("কোনো বৈধ সারি পাওয়া যায়নি" to "No valid rows found in file")
+        StrKey.excelNoValidRows to ("কোনো বৈধ সারি পাওয়া যায়নি" to "No valid rows found in file"),
+        StrKey.dailyPendingTasks to ("আজকের বাকি কাজ" to "Today's Pending Tasks"),
+        StrKey.tasksRemainingBadge to ("টি বাকি" to "pending"),
+        StrKey.allDailyTasksDone to ("আজকের সব বাকি কাজ সম্পন্ন!" to "All today's tasks completed!"),
+        StrKey.allDailyTasksDoneSub to ("ডিলার হাউসে হিসাব ও আজকের কালেকশন ক্লিয়ার রয়েছে।" to "Collections & dealer house settlement are completely up to date."),
+        StrKey.dealerSettlementTaskTitle to ("ডিলার হাউজে বাকি টাকা ও মাল বুঝিয়ে দিন" to "Settle cash & stock at Dealer House"),
+        StrKey.dealerSettlementTaskPendingSub to ("টাকা জমা ও অবিক্রীত মাল ফেরত দিলে এই কাজটি শেষ হবে" to "Deposit cash & settle remaining stock to clear this task"),
+        StrKey.completedTodayLabel to ("আজ সম্পন্ন হয়েছে" to "Completed today"),
+        StrKey.collectNowShort to ("আদায়" to "Collect"),
+        StrKey.sellNowShort to ("বিক্রি" to "Sell"),
+        StrKey.customerDueListAction to ("বকেয়া তালিকা" to "Due List"),
+        StrKey.dueReportsAction to ("বকেয়া রিপোর্ট" to "Due Reports"),
+        StrKey.myStockCashAction to ("স্টক ও জমা" to "Stock & Cash"),
+        StrKey.dailyExpenseAction to ("দৈনিক খরচ" to "Expenses"),
+        StrKey.addRetailerAction to ("নতুন রিটেইলার" to "Add Retailer"),
+        StrKey.sellProductAction to ("মাল বিক্রি" to "Sell Product"),
+        StrKey.collectDueAction to ("বাকি আদায়" to "Collect Due"),
+        StrKey.remainingDueLabel to ("অবশিষ্ট বকেয়া" to "Remaining due"),
+        StrKey.paidTodayLabel to ("আজ আদায়" to "Paid today"),
+        StrKey.dealerHouseLabel to ("ডিলার হাউস সেটেলমেন্ট" to "Dealer House Settlement"),
+        StrKey.viewAllPendingCustomers to ("সকল বাকি কাজ দেখুন" to "View all pending")
     )
 
     fun get(key: StrKey, lang: AppLang): String {

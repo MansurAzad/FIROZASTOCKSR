@@ -597,3 +597,46 @@ data class BulkRetailerImportSummary(
     val totalOpeningBalance: Double,
     val skippedDuplicates: Int
 )
+
+enum class RetailerNavSection {
+    DEFAULT,
+    QUICK_COLLECT,
+    DUE_LIST,
+    ADD_RETAILER,
+    CLOSING_SHEET,
+    DUE_REPORTS
+}
+
+data class SrCustomerTaskRow(
+    val retailerId: String,
+    val retailerName: String,
+    val phone: String?,
+    val address: String?,
+    val totalDue: Double,
+    val todayCollected: Double,
+    val isOverdue: Boolean,
+    val overdueAgeDays: Int,
+    val completedToday: Boolean
+)
+
+data class SrDailyTaskSummary(
+    val pendingCustomers: List<SrCustomerTaskRow> = emptyList(),
+    val completedCustomersToday: List<SrCustomerTaskRow> = emptyList(),
+    val dealerSettlementPending: Boolean = false,
+    val dealerSettlementDoneToday: Boolean = false,
+    val cashInHand: Double = 0.0,
+    val heldQty: Int = 0,
+    val todayCollectedTotal: Double = 0.0,
+    val todaySalesTotal: Double = 0.0,
+    val totalCustomerDue: Double = 0.0
+) {
+    val totalPendingCount: Int
+        get() = pendingCustomers.size + if (dealerSettlementPending) 1 else 0
+
+    val completedTodayCount: Int
+        get() = completedCustomersToday.size + if (dealerSettlementDoneToday) 1 else 0
+
+    val totalWorkCount: Int
+        get() = totalPendingCount + completedTodayCount
+}
+
