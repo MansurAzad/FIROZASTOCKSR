@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.NewProductDraft
@@ -221,48 +223,23 @@ fun ProductAddComposer(
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = tabIndex == 0,
-                    onClick = { tabIndex = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {
-                        Icon(
-                            Icons.Default.Smartphone,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    modifier = Modifier.testTag("product_mode_smart_btn")
-                ) {
-                    Text(
-                        text = str(StrKey.smartphoneWithVariants),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium
+            FirozaResponsiveTabBar(
+                tabs = listOf(
+                    FirozaTabItem(
+                        label = str(StrKey.smartphoneWithVariants),
+                        icon = Icons.Default.Smartphone,
+                        testTag = "product_mode_smart_btn"
+                    ),
+                    FirozaTabItem(
+                        label = str(StrKey.buttonPhoneList),
+                        icon = Icons.Default.Dialpad,
+                        testTag = "product_mode_button_btn"
                     )
-                }
-                SegmentedButton(
-                    selected = tabIndex == 1,
-                    onClick = { tabIndex = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {
-                        Icon(
-                            Icons.Default.Dialpad,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    modifier = Modifier.testTag("product_mode_button_btn")
-                ) {
-                    Text(
-                        text = str(StrKey.buttonPhoneList),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
+                ),
+                selectedIndex = tabIndex,
+                onSelect = { tabIndex = it },
+                minSingleRowWidthPerTab = 152.dp
+            )
 
             if (tabIndex == 0) {
                 FirozaResponsivePair(
@@ -441,7 +418,7 @@ fun ProductAddComposer(
                 }
 
                 FirozaResponsivePair(
-                    minTwoColumnWidth = 280.dp,
+                    minTwoColumnWidth = 320.dp,
                     first = { mod ->
                         OutlinedButton(
                             onClick = {
@@ -455,11 +432,17 @@ fun ProductAddComposer(
                                 )
                             },
                             shape = FirozaButtonShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = mod.heightIn(min = 48.dp).testTag("add_variant_row_btn")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(str(StrKey.addVariantRow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = str(StrKey.addVariantRow),
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     },
                     second = { mod ->
@@ -475,11 +458,17 @@ fun ProductAddComposer(
                             },
                             enabled = activeValidCount > 0,
                             shape = FirozaButtonShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = mod.heightIn(min = 48.dp).testTag("queue_smart_variants_btn")
                         ) {
                             Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(str(StrKey.queueVariantsAndNext), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = str(StrKey.queueVariantsAndNext),
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 )
@@ -628,16 +617,22 @@ fun ProductAddComposer(
                     }
 
                     FirozaResponsivePair(
-                        minTwoColumnWidth = 280.dp,
+                        minTwoColumnWidth = 320.dp,
                         first = { mod ->
                             OutlinedButton(
                                 onClick = { buttonRows.add(ButtonModelRowState(id = nextRowId++)) },
                                 shape = FirozaButtonShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = mod.heightIn(min = 48.dp).testTag("add_button_model_row_btn")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(str(StrKey.addButtonModelRow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = str(StrKey.addButtonModelRow),
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         },
                         second = { mod ->
@@ -653,11 +648,17 @@ fun ProductAddComposer(
                                 },
                                 enabled = activeValidCount > 0,
                                 shape = FirozaButtonShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = mod.heightIn(min = 48.dp).testTag("queue_button_models_btn")
                             ) {
                                 Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(str(StrKey.queueVariantsAndNext), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = str(StrKey.queueVariantsAndNext),
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     )

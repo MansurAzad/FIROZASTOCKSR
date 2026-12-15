@@ -81,8 +81,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.domain.BusinessInfo
 import com.example.domain.CloudSyncStatus
 import com.example.domain.CurrentUser
@@ -182,16 +184,18 @@ fun DashboardScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val innerWidth = (maxWidth - 64.dp).coerceAtLeast(200.dp)
         val kpiColumns = when {
-            maxWidth >= 880.dp -> 4
-            maxWidth >= 560.dp -> 3
-            maxWidth >= 300.dp -> 2
+            innerWidth >= 780.dp -> 4
+            innerWidth >= 480.dp -> 3
+            innerWidth >= 260.dp -> 2
             else -> 1
         }
         val actionColumns = when {
-            maxWidth >= 880.dp -> 4
-            maxWidth >= 560.dp -> 3
-            else -> 2
+            innerWidth >= 780.dp -> 4
+            innerWidth >= 500.dp -> 3
+            innerWidth >= 260.dp -> 2
+            else -> 1
         }
 
         val primaryColor = MaterialTheme.colorScheme.primary
@@ -960,49 +964,107 @@ private fun DashboardQuickActionTile(
             .minimumInteractiveComponentSize()
             .testTag(spec.testTag)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = spec.accentColor.copy(alpha = 0.16f)
-            ) {
-                Icon(
-                    imageVector = spec.icon,
-                    contentDescription = spec.title,
-                    tint = spec.accentColor,
-                    modifier = Modifier.padding(8.dp).size(20.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = spec.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!spec.subtitle.isNullOrBlank()) {
-                    Text(
-                        text = spec.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            if (maxWidth < 210.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = spec.accentColor.copy(alpha = 0.16f)
+                        ) {
+                            Icon(
+                                imageVector = spec.icon,
+                                contentDescription = spec.title,
+                                tint = spec.accentColor,
+                                modifier = Modifier.padding(8.dp).size(20.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = spec.accentColor.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = spec.title,
+                            style = MaterialTheme.typography.titleSmall.copy(lineHeight = 18.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!spec.subtitle.isNullOrBlank()) {
+                            Text(
+                                text = spec.subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = spec.accentColor.copy(alpha = 0.16f)
+                    ) {
+                        Icon(
+                            imageVector = spec.icon,
+                            contentDescription = spec.title,
+                            tint = spec.accentColor,
+                            modifier = Modifier.padding(8.dp).size(20.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = spec.title,
+                            style = MaterialTheme.typography.labelLarge.copy(lineHeight = 18.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!spec.subtitle.isNullOrBlank()) {
+                            Text(
+                                text = spec.subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = spec.accentColor.copy(alpha = 0.75f),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = spec.accentColor.copy(alpha = 0.75f),
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }
@@ -1208,28 +1270,40 @@ private fun SrDailyPendingTasksCard(
                                 }
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = onOpenSettlement,
                                     shape = FirozaButtonShape,
                                     colors = ButtonDefaults.buttonColors(containerColor = semantic.warning),
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("sr_task_settle_btn")
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag("sr_task_settle_btn")
                                 ) {
                                     Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(str(StrKey.myStockCashAction), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = str(StrKey.myStockCashAction),
+                                        maxLines = 2,
+                                        textAlign = TextAlign.Center,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 if (summary.heldQty > 0 && user.permissions.sales) {
                                     OutlinedButton(
                                         onClick = { onSellToCustomer("") },
                                         shape = FirozaButtonShape,
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("sr_task_sell_held_btn")
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag("sr_task_sell_held_btn")
                                     ) {
                                         Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(str(StrKey.sellNowShort), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = str(StrKey.sellNowShort),
+                                            maxLines = 2,
+                                            textAlign = TextAlign.Center,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -1339,6 +1413,7 @@ private fun SrDailyPendingTasksCard(
                                     FilledTonalButton(
                                         onClick = { onCollectCustomer(c.retailerId) },
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
@@ -1346,13 +1421,19 @@ private fun SrDailyPendingTasksCard(
                                     ) {
                                         Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(str(StrKey.collectNowShort), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = str(StrKey.collectNowShort),
+                                            maxLines = 2,
+                                            textAlign = TextAlign.Center,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                                 if (user.permissions.sales) {
                                     OutlinedButton(
                                         onClick = { onSellToCustomer(c.retailerId) },
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
@@ -1360,7 +1441,12 @@ private fun SrDailyPendingTasksCard(
                                     ) {
                                         Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(str(StrKey.sellNowShort), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = str(StrKey.sellNowShort),
+                                            maxLines = 2,
+                                            textAlign = TextAlign.Center,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }

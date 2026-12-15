@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -117,8 +118,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.i18n.AppLang
 import com.example.i18n.LocalAppLang
@@ -1081,73 +1084,129 @@ private fun FirozaMainShell(
                     }
                 }
 
-                allowedRoutes.chunked(2).forEach { pair ->
-                    Row(
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val sheetCols = if (maxWidth >= 560.dp) 3 else 2
+                    val tileWidth = (maxWidth - (10.dp * (sheetCols - 1))) / sheetCols
+                    val compactTile = tileWidth < 175.dp
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        pair.forEach { route ->
-                            val selected = currentRoute == route
-                            Surface(
-                                onClick = {
-                                    navigateTo(route, resetRoot = route == AppRoute.DASHBOARD)
-                                    showMoreSheet = false
-                                },
-                                shape = FirozaCardShape,
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerLowest,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("sheet_nav_${route.name.lowercase()}")
+                        allowedRoutes.chunked(sheetCols).forEach { rowRoutes ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
+                                rowRoutes.forEach { route ->
+                                    val selected = currentRoute == route
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surface
+                                        onClick = {
+                                            navigateTo(route, resetRoot = route == AppRoute.DASHBOARD)
+                                            showMoreSheet = false
+                                        },
+                                        shape = FirozaCardShape,
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("sheet_nav_${route.name.lowercase()}")
                                     ) {
-                                        Icon(
-                                            imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
-                                            contentDescription = str(route.key),
-                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(8.dp).size(20.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = str(route.key),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (selected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary)
-                                        )
+                                        if (compactTile) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize().padding(12.dp),
+                                                verticalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.surface
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                                            contentDescription = str(route.key),
+                                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                                                            else MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.padding(8.dp).size(20.dp)
+                                                        )
+                                                    }
+                                                    if (selected) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.primary)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(
+                                                    text = str(route.key),
+                                                    style = MaterialTheme.typography.titleSmall.copy(lineHeight = 18.sp),
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                                    else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.surface
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                                        contentDescription = str(route.key),
+                                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                                                        else MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(8.dp).size(20.dp)
+                                                    )
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = str(route.key),
+                                                        style = MaterialTheme.typography.labelLarge.copy(lineHeight = 18.sp),
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                                        else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (selected) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primary)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                                repeat(sheetCols - rowRoutes.size) {
+                                    Spacer(Modifier.weight(1f).fillMaxHeight())
+                                }
                             }
-                        }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -1302,11 +1361,13 @@ private fun BottomNavItemCell(
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
         )
     }
 }

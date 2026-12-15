@@ -263,33 +263,15 @@ fun SrBrandSalesAnalyticsCard(
         toggleTestTag = "dashboard_sr_analytics_toggle"
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { activeTab = 0 },
-                    shape = FirozaButtonShape,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (activeTab == 0) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        contentColor = if (activeTab == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("analytics_mode_brand_btn")
-                ) {
-                    Text(str(StrKey.brandMixTab))
-                }
-                OutlinedButton(
-                    onClick = { activeTab = 1 },
-                    shape = FirozaButtonShape,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (activeTab == 1) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        contentColor = if (activeTab == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("analytics_mode_collection_btn")
-                ) {
-                    Text(str(StrKey.collectionsTab))
-                }
-            }
+            FirozaResponsiveTabBar(
+                tabs = listOf(
+                    FirozaTabItem(label = str(StrKey.brandMixTab), testTag = "analytics_mode_brand_btn"),
+                    FirozaTabItem(label = str(StrKey.collectionsTab), testTag = "analytics_mode_collection_btn")
+                ),
+                selectedIndex = activeTab,
+                onSelect = { activeTab = it },
+                minSingleRowWidthPerTab = 140.dp
+            )
 
             ResponsiveSummaryMetricsRow(
                 metrics = listOf(

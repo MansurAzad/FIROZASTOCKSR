@@ -473,35 +473,17 @@ fun RetailerGroupedAndCustomReportsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilterChip(
-                selected = reportMode == 0,
-                onClick = { reportMode = 0 },
-                label = { Text(str(StrKey.groupBySalesman)) },
-                modifier = Modifier.testTag("report_mode_sr")
-            )
-            FilterChip(
-                selected = reportMode == 1,
-                onClick = { reportMode = 1 },
-                label = { Text(str(StrKey.groupByBrand)) },
-                modifier = Modifier.testTag("report_mode_brand")
-            )
-            FilterChip(
-                selected = reportMode == 2,
-                onClick = { reportMode = 2 },
-                label = { Text(str(StrKey.groupByDueStatus)) },
-                modifier = Modifier.testTag("report_mode_status")
-            )
-            FilterChip(
-                selected = reportMode == 3,
-                onClick = { reportMode = 3 },
-                label = { Text(str(StrKey.customReport)) },
-                modifier = Modifier.testTag("report_mode_custom")
-            )
-        }
+        FirozaResponsiveTabBar(
+            tabs = listOf(
+                FirozaTabItem(label = str(StrKey.groupBySalesman), testTag = "report_mode_sr"),
+                FirozaTabItem(label = str(StrKey.groupByBrand), testTag = "report_mode_brand"),
+                FirozaTabItem(label = str(StrKey.groupByDueStatus), testTag = "report_mode_status"),
+                FirozaTabItem(label = str(StrKey.customReport), testTag = "report_mode_custom")
+            ),
+            selectedIndex = reportMode,
+            onSelect = { reportMode = it },
+            minSingleRowWidthPerTab = 148.dp
+        )
 
         when (reportMode) {
             0 -> GroupedSummaryList(srGroups)

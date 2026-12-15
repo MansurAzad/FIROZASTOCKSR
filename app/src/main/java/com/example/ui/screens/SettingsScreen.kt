@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BusinessAuditEntity
@@ -327,13 +329,15 @@ fun SettingsScreen(
                                     }
                                 },
                                 shape = FirozaButtonShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = mod.heightIn(min = 48.dp).testTag("settings_expand_all_btn")
                             ) {
                                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = if (bn) "সবগুলো খুলুন" else "Expand All",
-                                    maxLines = 1,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -346,13 +350,15 @@ fun SettingsScreen(
                                     }
                                 },
                                 shape = FirozaButtonShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = mod.heightIn(min = 48.dp).testTag("settings_collapse_all_btn")
                             ) {
                                 Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = if (bn) "সবগুলো সংকুচিত করুন" else "Collapse All",
-                                    maxLines = 1,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -821,7 +827,7 @@ fun SettingsScreen(
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                         Spacer(Modifier.width(10.dp))
@@ -834,11 +840,12 @@ fun SettingsScreen(
                                                 )
                                             },
                                             shape = FirozaButtonShape,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier.heightIn(min = 48.dp).testTag("settings_pin_widget_$idx")
                                         ) {
                                             Icon(Icons.Default.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(str(StrKey.addToHomeScreen), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(str(StrKey.addToHomeScreen), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 } else {
@@ -855,7 +862,7 @@ fun SettingsScreen(
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
@@ -868,11 +875,12 @@ fun SettingsScreen(
                                                 )
                                             },
                                             shape = FirozaButtonShape,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_pin_widget_$idx")
                                         ) {
                                             Icon(Icons.Default.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text(str(StrKey.addToHomeScreen), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(str(StrKey.addToHomeScreen), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -1631,26 +1639,24 @@ fun SettingsScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(str(StrKey.transactionSafety), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "sales" to str(StrKey.sales),
-                                "movements" to str(StrKey.stock),
-                                "payments" to str(StrKey.collectPayment),
-                                "receipts" to str(StrKey.receipts),
-                                "imeis" to "IMEI",
-                                "expenses" to str(StrKey.expenses)
-                            ).forEach { (key, label) ->
-                                OutlinedButton(
-                                    onClick = { activeCorrTab = key; corrVisibleCount = 20 },
-                                    shape = FirozaButtonShape,
-                                    border = if (activeCorrTab == key) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                                    modifier = Modifier.heightIn(min = 44.dp)
-                                ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            }
-                        }
+                        val corrTabs = listOf(
+                            "sales" to str(StrKey.sales),
+                            "movements" to str(StrKey.stock),
+                            "payments" to str(StrKey.collectPayment),
+                            "receipts" to str(StrKey.receipts),
+                            "imeis" to "IMEI",
+                            "expenses" to str(StrKey.expenses)
+                        )
+                        val activeCorrIdx = corrTabs.indexOfFirst { it.first == activeCorrTab }.coerceAtLeast(0)
+                        com.example.ui.components.FirozaResponsiveTabBar(
+                            tabs = corrTabs.map { com.example.ui.components.FirozaTabItem(label = it.second) },
+                            selectedIndex = activeCorrIdx,
+                            onSelect = { idx ->
+                                activeCorrTab = corrTabs[idx].first
+                                corrVisibleCount = 20
+                            },
+                            minSingleRowWidthPerTab = 112.dp
+                        )
 
                         OutlinedTextField(
                             value = corrQuery,

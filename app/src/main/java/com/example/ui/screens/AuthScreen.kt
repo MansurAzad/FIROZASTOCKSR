@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -248,7 +249,7 @@ fun AuthScreen(
                             }
 
                             FirozaResponsivePair(
-                                minTwoColumnWidth = 270.dp,
+                                minTwoColumnWidth = 300.dp,
                                 spacing = 8.dp,
                                 first = { mod ->
                                     OutlinedButton(
@@ -258,13 +259,15 @@ fun AuthScreen(
                                             errorMsg = null
                                         },
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = mod
                                             .heightIn(min = 48.dp)
                                             .testTag("auth_fill_owner_btn")
                                     ) {
                                         Text(
                                             text = str(StrKey.quickSignInOwner),
-                                            maxLines = 1,
+                                            maxLines = 2,
+                                            textAlign = TextAlign.Center,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -277,13 +280,15 @@ fun AuthScreen(
                                             errorMsg = null
                                         },
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = mod
                                             .heightIn(min = 48.dp)
                                             .testTag("auth_fill_salesman_btn")
                                     ) {
                                         Text(
                                             text = str(StrKey.quickSignInSalesman),
-                                            maxLines = 1,
+                                            maxLines = 2,
+                                            textAlign = TextAlign.Center,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }

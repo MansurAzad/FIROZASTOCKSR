@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -102,7 +103,9 @@ import com.example.ui.components.FirozaCardShape
 import com.example.ui.components.FirozaEntityDropdown
 import com.example.ui.components.FirozaFieldShape
 import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.FirozaResponsiveTabBar
 import com.example.ui.components.FirozaSectionCard
+import com.example.ui.components.FirozaTabItem
 import com.example.ui.components.PermissionDisabledBanner
 import com.example.ui.components.RecordActionDialog
 import com.example.ui.components.RecordActionsInline
@@ -292,43 +295,25 @@ fun RetailersScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item(key = "retailer_mode_tabs") {
-            Row(
+            val approvalsLabel = if (pendingApprovalsCount > 0) {
+                "${str(StrKey.approvalsAndReturnsTab)} ($pendingApprovalsCount)"
+            } else {
+                str(StrKey.approvalsAndReturnsTab)
+            }
+            FirozaResponsiveTabBar(
+                tabs = listOf(
+                    FirozaTabItem(label = str(StrKey.directoryAndLedgerTab), testTag = "retailer_tab_directory"),
+                    FirozaTabItem(label = str(StrKey.closingBalanceSheet), testTag = "retailer_tab_closing"),
+                    FirozaTabItem(label = str(StrKey.dueReports), testTag = "retailer_tab_reports"),
+                    FirozaTabItem(label = approvalsLabel, testTag = "retailer_tab_approvals_returns")
+                ),
+                selectedIndex = activeTab,
+                onSelect = { activeTab = it },
+                minSingleRowWidthPerTab = 148.dp,
                 modifier = Modifier
                     .widthIn(max = 880.dp)
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    label = { Text(str(StrKey.directoryAndLedgerTab)) },
-                    modifier = Modifier.testTag("retailer_tab_directory")
-                )
-                FilterChip(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    label = { Text(str(StrKey.closingBalanceSheet)) },
-                    modifier = Modifier.testTag("retailer_tab_closing")
-                )
-                FilterChip(
-                    selected = activeTab == 2,
-                    onClick = { activeTab = 2 },
-                    label = { Text(str(StrKey.dueReports)) },
-                    modifier = Modifier.testTag("retailer_tab_reports")
-                )
-                FilterChip(
-                    selected = activeTab == 3,
-                    onClick = { activeTab = 3 },
-                    label = {
-                        Text(
-                            if (pendingApprovalsCount > 0) "${str(StrKey.approvalsAndReturnsTab)} ($pendingApprovalsCount)"
-                            else str(StrKey.approvalsAndReturnsTab)
-                        )
-                    },
-                    modifier = Modifier.testTag("retailer_tab_approvals_returns")
-                )
-            }
+            )
         }
 
         if (!user.canApproveRetailerTerms) {
@@ -409,11 +394,12 @@ fun RetailersScreen(
                             OutlinedButton(
                                 onClick = { showExcelImportDialog = true },
                                 shape = FirozaButtonShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("retailer_import_excel_btn")
                             ) {
                                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(str(StrKey.bulkExcelImport), maxLines = 1)
+                                Spacer(Modifier.width(6.dp))
+                                Text(str(StrKey.bulkExcelImport), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     ) {

@@ -87,6 +87,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ImeiUnitEntity
@@ -116,7 +117,9 @@ import com.example.ui.components.FirozaEntityDropdown
 import com.example.ui.components.FirozaFieldShape
 import com.example.ui.components.FirozaFormDialog
 import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.FirozaResponsiveTabBar
 import com.example.ui.components.FirozaSectionCard
+import com.example.ui.components.FirozaTabItem
 import com.example.ui.components.ImeiScannerPanel
 import com.example.ui.components.ProductAddComposer
 import com.example.ui.components.RecordActionDialog
@@ -424,7 +427,7 @@ fun ProductsScreen(
                             if (user.isAdmin) {
                                 if (products.isNotEmpty()) {
                                     FirozaResponsivePair(
-                                        minTwoColumnWidth = 280.dp,
+                                        minTwoColumnWidth = 320.dp,
                                         spacing = 8.dp,
                                         first = { mod ->
                                             Button(
@@ -434,22 +437,24 @@ fun ProductsScreen(
                                                     showReceiveDialog = true
                                                 },
                                                 shape = FirozaButtonShape,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                                 modifier = mod.heightIn(min = 48.dp).testTag("product_quick_purchase_btn")
                                             ) {
                                                 Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(str(StrKey.quickPurchase), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.quickPurchase), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                             }
                                         },
                                         second = { mod ->
                                             OutlinedButton(
                                                 onClick = onNavigateToStockIssue,
                                                 shape = FirozaButtonShape,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                                 modifier = mod.heightIn(min = 48.dp).testTag("product_goto_issue_btn")
                                             ) {
                                                 Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(str(StrKey.stockIssue), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(str(StrKey.stockIssue), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     )
@@ -457,36 +462,39 @@ fun ProductsScreen(
                                     OutlinedButton(
                                         onClick = onNavigateToStockIssue,
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("product_goto_issue_btn")
                                     ) {
                                         Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(str(StrKey.stockIssue), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(str(StrKey.stockIssue), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 FirozaResponsivePair(
-                                    minTwoColumnWidth = 280.dp,
+                                    minTwoColumnWidth = 320.dp,
                                     spacing = 8.dp,
                                     first = { mod ->
                                         OutlinedButton(
                                             onClick = { showExcelImportDialog = true },
                                             shape = FirozaButtonShape,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                             modifier = mod.heightIn(min = 48.dp).testTag("product_import_csv_btn")
                                         ) {
                                             Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(str(StrKey.importProductsExcel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(str(StrKey.importProductsExcel), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                         }
                                     },
                                     second = { mod ->
                                         OutlinedButton(
                                             onClick = onOpenImeiTracker,
                                             shape = FirozaButtonShape,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                             modifier = mod.heightIn(min = 48.dp).testTag("product_imei_tracker_btn")
                                         ) {
                                             Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(str(StrKey.imeiTracker), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(str(StrKey.imeiTracker), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 )
@@ -871,28 +879,30 @@ private fun ProductItemCard(
                             }
 
                             FirozaResponsivePair(
-                                minTwoColumnWidth = 240.dp,
+                                minTwoColumnWidth = 280.dp,
                                 spacing = 8.dp,
                                 first = { mod ->
                                     Button(
                                         onClick = onReceiveStock,
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = mod.heightIn(min = 48.dp).testTag("product_receive_btn_${p.id}")
                                     ) {
                                         Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(str(StrKey.receiveStock), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(str(StrKey.receiveStock), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                     }
                                 },
                                 second = { mod ->
                                     OutlinedButton(
                                         onClick = onOpenHistory,
                                         shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = mod.heightIn(min = 48.dp).testTag("product_history_btn_${p.id}")
                                     ) {
                                         Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(str(StrKey.receiptHistory), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(str(StrKey.receiptHistory), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             )
@@ -904,6 +914,7 @@ private fun ProductItemCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImeiInventoryDialog(
     product: ProductStockRow,
@@ -954,9 +965,10 @@ private fun ImeiInventoryDialog(
             colors = firozaFieldColors(),
             modifier = Modifier.fillMaxWidth()
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             listOf(
                 "all" to "${str(StrKey.allTypes)} (${imeis.size})",
@@ -1221,20 +1233,15 @@ private fun ReceiveStockDialog(
             }
         }
     ) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            SegmentedButton(
-                selected = !batchMode,
-                onClick = { batchMode = false; err = null },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                modifier = Modifier.testTag("receive_mode_single")
-            ) { Text(str(StrKey.singleAdd)) }
-            SegmentedButton(
-                selected = batchMode,
-                onClick = { batchMode = true; err = null },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                modifier = Modifier.testTag("receive_mode_batch")
-            ) { Text(str(StrKey.batchPurchase)) }
-        }
+        FirozaResponsiveTabBar(
+            tabs = listOf(
+                FirozaTabItem(label = str(StrKey.singleAdd), testTag = "receive_mode_single"),
+                FirozaTabItem(label = str(StrKey.batchPurchase), testTag = "receive_mode_batch")
+            ),
+            selectedIndex = if (batchMode) 1 else 0,
+            onSelect = { idx -> batchMode = (idx == 1); err = null },
+            minSingleRowWidthPerTab = 140.dp
+        )
         FirozaResponsivePair(
             minTwoColumnWidth = 260.dp,
             spacing = 8.dp,

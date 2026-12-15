@@ -117,7 +117,9 @@ import com.example.ui.components.FirozaEntityDropdown
 import com.example.ui.components.FirozaFieldShape
 import com.example.ui.components.FirozaFormDialog
 import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.FirozaResponsiveTabBar
 import com.example.ui.components.FirozaSectionCard
+import com.example.ui.components.FirozaTabItem
 import com.example.ui.components.ImeiScannerPanel
 import com.example.ui.components.PermissionDisabledBanner
 import com.example.ui.components.RecordActionDialog
@@ -728,32 +730,26 @@ fun SalesScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item(key = "sales_tab_switcher") {
-                SingleChoiceSegmentedButtonRow(
+                FirozaResponsiveTabBar(
+                    tabs = listOf(
+                        FirozaTabItem(
+                            label = str(StrKey.newSale),
+                            icon = Icons.Default.PointOfSale,
+                            testTag = "sales_tab_new"
+                        ),
+                        FirozaTabItem(
+                            label = "${str(StrKey.salesHistory)} (${visibleHistorySource.size})",
+                            icon = Icons.Default.ReceiptLong,
+                            testTag = "sales_tab_history"
+                        )
+                    ),
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it },
+                    minSingleRowWidthPerTab = 150.dp,
                     modifier = Modifier
                         .widthIn(max = 1120.dp)
                         .fillMaxWidth()
-                ) {
-                    SegmentedButton(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.testTag("sales_tab_new")
-                    ) {
-                        Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(str(StrKey.newSale), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    SegmentedButton(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.testTag("sales_tab_history")
-                    ) {
-                        Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("${str(StrKey.salesHistory)} (${visibleHistorySource.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                )
             }
 
             if (selectedTab == 0) {
