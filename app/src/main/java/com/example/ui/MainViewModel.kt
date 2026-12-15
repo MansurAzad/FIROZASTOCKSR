@@ -25,6 +25,8 @@ import com.example.domain.ActionPermissions
 import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
 import com.example.domain.BatchPurchaseLine
+import com.example.domain.BulkProductImportLine
+import com.example.domain.BulkRetailerImportLine
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
 import com.example.domain.CloudSyncStatus
@@ -394,6 +396,22 @@ class MainViewModel(
         }
     }
 
+    fun createUser(
+        fullName: String,
+        phone: String?,
+        email: String,
+        password: String,
+        role: String,
+        permissions: ActionPermissions,
+        successMsg: String,
+        onDone: () -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        runAction(successMsg, onDone) {
+            repo.createUser(actorId, fullName, phone, email, password, role, permissions)
+        }
+    }
+
     fun addProduct(
         name: String,
         model: String?,
@@ -416,6 +434,34 @@ class MainViewModel(
         val actorId = currentUser.value?.id ?: return
         runAction(successMsg, onDone) {
             repo.addProductsBatch(actorId, drafts)
+        }
+    }
+
+    fun importProductsFromExcel(
+        lines: List<BulkProductImportLine>,
+        defaultSupplier: String,
+        defaultPurchaseRef: String,
+        defaultReceivedOn: String,
+        onSuccess: (com.example.domain.BulkProductImportSummary) -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val summary = repo.importProductsWithStockBatch(
+                    actorId = actorId,
+                    lines = lines,
+                    defaultSupplier = defaultSupplier,
+                    defaultPurchaseRef = defaultPurchaseRef,
+                    defaultReceivedOn = defaultReceivedOn
+                )
+                onWidgetsInvalidated()
+                onSuccess(summary)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Import failed", true))
+            } finally {
+                _busy.value = false
+            }
         }
     }
 
@@ -573,6 +619,8 @@ class MainViewModel(
         defaultDiscountPercent: Double = 0.0,
         paymentDueDays: Int = 30,
         extraAssignments: List<RetailerAssignmentInput> = emptyList(),
+        openingBalance: Double = 0.0,
+        openingDate: String? = null,
         onDone: () -> Unit = {}
     ) {
         val actorId = currentUser.value?.id ?: return
@@ -586,8 +634,34 @@ class MainViewModel(
                 creditLimit = creditLimit,
                 defaultDiscountPercent = defaultDiscountPercent,
                 paymentDueDays = paymentDueDays,
-                extraAssignments = extraAssignments
+                extraAssignments = extraAssignments,
+                openingBalance = openingBalance,
+                openingDate = openingDate
             )
+        }
+    }
+
+    fun importRetailersFromExcel(
+        lines: List<BulkRetailerImportLine>,
+        defaultOpeningDate: String?,
+        onSuccess: (com.example.domain.BulkRetailerImportSummary) -> Unit = {}
+    ) {
+        val actorId = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val summary = repo.importRetailersBatch(
+                    actorId = actorId,
+                    lines = lines,
+                    defaultOpeningDate = defaultOpeningDate
+                )
+                onWidgetsInvalidated()
+                onSuccess(summary)
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage(e.message ?: "Import failed", true))
+            } finally {
+                _busy.value = false
+            }
         }
     }
 

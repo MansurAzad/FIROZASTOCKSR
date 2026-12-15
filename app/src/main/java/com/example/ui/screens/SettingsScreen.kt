@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -44,6 +45,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Restore
@@ -66,9 +69,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,6 +101,7 @@ import com.example.data.local.StockReceiptEntity
 import com.example.data.local.SupplierPaymentEntity
 import com.example.data.remote.RemoteHealthResult
 import com.example.data.repository.FirozaRepository
+import com.example.domain.ActionPermissions
 import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
 import com.example.domain.BusinessInfo
@@ -124,6 +130,8 @@ import com.example.ui.components.RecordActionsInline
 import com.example.ui.components.RecordEditKind
 import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
+import com.example.ui.components.userRoleDisplayLabel
+import com.example.ui.components.PermissionToggleRow
 import com.example.ui.theme.LocalSemanticColors
 import com.example.R
 import com.example.util.AlertNotifier
@@ -193,6 +201,7 @@ fun SettingsScreen(
     onResetAll: (confirmation: String, mode: ResetMode, onDone: () -> Unit) -> Unit,
     onRollbackSafety: (onDone: () -> Unit) -> Unit,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
+    onCreateUser: (fullName: String, phone: String?, email: String, password: String, role: String, permissions: ActionPermissions) -> Unit = { _, _, _, _, _, _ -> },
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -222,6 +231,7 @@ fun SettingsScreen(
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showRollbackConfirmDialog by remember { mutableStateOf(false) }
     var showSqlMigrationDialog by remember { mutableStateOf(false) }
+    var showCreateUserDialog by remember { mutableStateOf(false) }
     var remoteHealthNote by remember { mutableStateOf<String?>(null) }
 
     var activeCorrTab by remember { mutableStateOf("sales") }
@@ -267,89 +277,240 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    val sectionExpandedState = remember {
+        mutableStateMapOf(
+            "account" to true,
+            "users" to true,
+            "cloud" to true,
+            "widgets" to false,
+            "business" to false,
+            "rules" to true,
+            "backup" to false,
+            "rollback" to true,
+            "restore" to false,
+            "reset" to false,
+            "corr" to false,
+            "audit" to false
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTabletGrid = maxWidth >= 720.dp
+        val contentPadding = if (maxWidth >= 600.dp) 20.dp else 14.dp
+
         Column(
-            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Account & Language
-            FirozaSectionCard(title = str(StrKey.account)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${user.fullName} (${user.email})", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "${str(StrKey.role)}: ${userRoleDisplayLabel(user.role)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    HorizontalDivider()
-                    Text(str(StrKey.language), fontWeight = FontWeight.SemiBold)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSetLang(AppLang.BN) }
-                                .padding(end = 10.dp)
-                        ) {
-                            RadioButton(selected = lang == AppLang.BN, onClick = { onSetLang(AppLang.BN) })
-                            Text("বাংলা")
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSetLang(AppLang.EN) }
-                                .padding(end = 10.dp)
-                        ) {
-                            RadioButton(selected = lang == AppLang.EN, onClick = { onSetLang(AppLang.EN) })
-                            Text("English")
-                        }
-                    }
-
-                    HorizontalDivider()
-                    Text(str(StrKey.changePassword), fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(
-                        value = newPassword,
-                        onValueChange = { newPassword = it },
-                        label = { Text(str(StrKey.newPassword)) },
-                        supportingText = { Text(str(StrKey.passwordGuidance)) },
-                        singleLine = true,
-                        shape = FirozaFieldShape,
-                        colors = firozaFieldColors(),
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth().testTag("settings_new_password_input")
-                    )
-                    Button(
-                        onClick = {
-                            onUpdatePassword(newPassword)
-                            newPassword = ""
+            Column(
+                modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Global Expand All / Collapse All bar for Settings sections
+                Surface(
+                    shape = FirozaCardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    FirozaResponsivePair(
+                        modifier = Modifier.padding(10.dp),
+                        minTwoColumnWidth = 260.dp,
+                        spacing = 8.dp,
+                        first = { mod ->
+                            OutlinedButton(
+                                onClick = {
+                                    sectionExpandedState.keys.toList().forEach { k ->
+                                        sectionExpandedState[k] = true
+                                    }
+                                },
+                                shape = FirozaButtonShape,
+                                modifier = mod.heightIn(min = 48.dp).testTag("settings_expand_all_btn")
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (bn) "সবগুলো খুলুন" else "Expand All",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         },
-                        enabled = !busy && newPassword.length >= 12,
-                        shape = FirozaButtonShape,
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_update_password_btn")
-                    ) {
-                        Text(str(StrKey.changePassword))
+                        second = { mod ->
+                            OutlinedButton(
+                                onClick = {
+                                    sectionExpandedState.keys.toList().forEach { k ->
+                                        sectionExpandedState[k] = false
+                                    }
+                                },
+                                shape = FirozaButtonShape,
+                                modifier = mod.heightIn(min = 48.dp).testTag("settings_collapse_all_btn")
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (bn) "সবগুলো সংকুচিত করুন" else "Collapse All",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    )
+                }
+
+                // Account & Language
+                FirozaSectionCard(
+                    title = str(StrKey.account),
+                    subtitle = "${user.fullName} · ${userRoleDisplayLabel(user.role)}",
+                    collapsible = true,
+                    initialExpanded = true,
+                    expandedOverride = sectionExpandedState["account"],
+                    onExpandedChange = { sectionExpandedState["account"] = it },
+                    toggleTestTag = "settings_section_account_toggle"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("${user.fullName} (${user.email})", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${str(StrKey.role)}: ${userRoleDisplayLabel(user.role)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        HorizontalDivider()
+                        Text(str(StrKey.language), fontWeight = FontWeight.SemiBold)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSetLang(AppLang.BN) }
+                                    .minimumInteractiveComponentSize()
+                                    .padding(end = 10.dp)
+                            ) {
+                                RadioButton(selected = lang == AppLang.BN, onClick = { onSetLang(AppLang.BN) })
+                                Text("বাংলা")
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSetLang(AppLang.EN) }
+                                    .minimumInteractiveComponentSize()
+                                    .padding(end = 10.dp)
+                            ) {
+                                RadioButton(selected = lang == AppLang.EN, onClick = { onSetLang(AppLang.EN) })
+                                Text("English")
+                            }
+                        }
+
+                        HorizontalDivider()
+                        Text(str(StrKey.changePassword), fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it },
+                            label = { Text(str(StrKey.newPassword)) },
+                            supportingText = { Text(str(StrKey.passwordGuidance)) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth().testTag("settings_new_password_input")
+                        )
+                        Button(
+                            onClick = {
+                                onUpdatePassword(newPassword)
+                                newPassword = ""
+                            },
+                            enabled = !busy && newPassword.length >= 12,
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_update_password_btn")
+                        ) {
+                            Text(str(StrKey.changePassword), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-            }
 
-            // 360° Supabase Cloud & Online Real-Time Sync
-            FirozaSectionCard(title = str(StrKey.cloudSync)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                if (user.isAdmin) {
+                    FirozaSectionCard(
+                        title = str(StrKey.allUsers),
+                        subtitle = "$userCount ${if (bn) "জন ইউজার" else "users"}",
+                        collapsible = true,
+                        initialExpanded = true,
+                        expandedOverride = sectionExpandedState["users"],
+                        onExpandedChange = { sectionExpandedState["users"] = it },
+                        toggleTestTag = "settings_section_users_toggle"
                     ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = if (bn) "সেটিংস থেকে নতুন ইউজার এবং রোল তৈরি করুন।" else "Create new users with specific roles and permissions from settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = { showCreateUserDialog = true },
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_open_create_user_btn")
+                            ) {
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (bn) "নতুন ইউজার ও রোল তৈরি করুন" else "Create New User & Role",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 360° Supabase Cloud & Online Real-Time Sync
+                val (cloudPillText, cloudPillBg, cloudPillFg) = when {
+                    !cloudSyncStatus.configured -> Triple(
+                        if (bn) "কী অনুপস্থিত" else "Key Missing",
+                        semantic.warningContainer,
+                        semantic.warning
+                    )
+                    cloudSyncStatus.syncing -> Triple(
+                        str(StrKey.syncingNow),
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    cloudSyncStatus.realtimeConnected -> Triple(
+                        str(StrKey.realtimeConnected),
+                        semantic.successContainer,
+                        semantic.success
+                    )
+                    cloudSyncStatus.online -> Triple(
+                        str(StrKey.onlineStandby),
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    else -> Triple(
+                        str(StrKey.offlineQueued),
+                        semantic.warningContainer,
+                        semantic.warning
+                    )
+                }
+                FirozaSectionCard(
+                    title = str(StrKey.cloudSync),
+                    subtitle = "${str(StrKey.pendingSync)}: ${cloudSyncStatus.pendingCount}",
+                    headerAction = {
+                        StatusPill(text = cloudPillText, containerColor = cloudPillBg, contentColor = cloudPillFg)
+                    },
+                    collapsible = true,
+                    initialExpanded = true,
+                    expandedOverride = sectionExpandedState["cloud"],
+                    onExpandedChange = { sectionExpandedState["cloud"] = it },
+                    toggleTestTag = "settings_section_cloud_toggle"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -364,7 +525,7 @@ fun SettingsScreen(
                                 else -> MaterialTheme.colorScheme.primary
                             }
                             Icon(syncIcon, contentDescription = null, tint = syncTint)
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = str(StrKey.cloudSyncDesc),
                                     style = MaterialTheme.typography.bodySmall,
@@ -381,35 +542,6 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        val (pillText, pillBg, pillFg) = when {
-                            !cloudSyncStatus.configured -> Triple(
-                                if (bn) "কী অনুপস্থিত" else "Key Missing",
-                                semantic.warningContainer,
-                                semantic.warning
-                            )
-                            cloudSyncStatus.syncing -> Triple(
-                                str(StrKey.syncingNow),
-                                MaterialTheme.colorScheme.primaryContainer,
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            cloudSyncStatus.realtimeConnected -> Triple(
-                                str(StrKey.realtimeConnected),
-                                semantic.successContainer,
-                                semantic.success
-                            )
-                            cloudSyncStatus.online -> Triple(
-                                str(StrKey.onlineStandby),
-                                MaterialTheme.colorScheme.primaryContainer,
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            else -> Triple(
-                                str(StrKey.offlineQueued),
-                                semantic.warningContainer,
-                                semantic.warning
-                            )
-                        }
-                        StatusPill(text = pillText, containerColor = pillBg, contentColor = pillFg)
-                    }
 
                     if (!cloudSyncStatus.configured) {
                         Surface(
@@ -596,9 +728,17 @@ fun SettingsScreen(
                 }
             }
 
-            // 5 Home Screen Widgets
+            // Home Screen Widgets
             val widgetPinnedMsg = str(StrKey.widgetPinnedHint)
-            FirozaSectionCard(title = str(StrKey.homeWidgets)) {
+            FirozaSectionCard(
+                title = str(StrKey.homeWidgets),
+                subtitle = "10",
+                collapsible = true,
+                initialExpanded = false,
+                expandedOverride = sectionExpandedState["widgets"],
+                onExpandedChange = { sectionExpandedState["widgets"] = it },
+                toggleTestTag = "settings_section_widgets_toggle"
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = str(StrKey.homeWidgetsDesc),
@@ -657,8 +797,9 @@ fun SettingsScreen(
                             DealerRiskWidgetReceiver::class.java
                         )
                     )
-                    widgetEntries.forEachIndexed { idx, (label, desc, receiverClass) ->
+                    val renderWidgetCard: @Composable (Int, Triple<String, String, Class<out androidx.glance.appwidget.GlanceAppWidgetReceiver>>, Modifier) -> Unit = { idx, (label, desc, receiverClass), cardMod ->
                         Card(
+                            modifier = cardMod,
                             shape = FirozaCardShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -666,7 +807,7 @@ fun SettingsScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                                if (maxWidth >= 430.dp) {
+                                if (maxWidth >= 420.dp) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -680,8 +821,8 @@ fun SettingsScreen(
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                            Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                         Spacer(Modifier.width(10.dp))
                                         OutlinedButton(
@@ -693,7 +834,7 @@ fun SettingsScreen(
                                                 )
                                             },
                                             shape = FirozaButtonShape,
-                                            modifier = Modifier.heightIn(min = 44.dp).testTag("settings_pin_widget_$idx")
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("settings_pin_widget_$idx")
                                         ) {
                                             Icon(Icons.Default.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -714,8 +855,8 @@ fun SettingsScreen(
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                                Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         OutlinedButton(
@@ -727,7 +868,7 @@ fun SettingsScreen(
                                                 )
                                             },
                                             shape = FirozaButtonShape,
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("settings_pin_widget_$idx")
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_pin_widget_$idx")
                                         ) {
                                             Icon(Icons.Default.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
@@ -738,11 +879,40 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    if (isTabletGrid) {
+                        widgetEntries.chunked(2).forEachIndexed { rowIdx, pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                pair.forEachIndexed { colIdx, entry ->
+                                    renderWidgetCard(rowIdx * 2 + colIdx, entry, Modifier.weight(1f))
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        widgetEntries.forEachIndexed { idx, entry ->
+                            renderWidgetCard(idx, entry, Modifier.fillMaxWidth())
+                        }
+                    }
                 }
             }
 
             // Business Letterhead Settings
-            FirozaSectionCard(title = str(StrKey.businessInfo)) {
+            FirozaSectionCard(
+                title = str(StrKey.businessInfo),
+                subtitle = businessInfo.name,
+                collapsible = true,
+                initialExpanded = false,
+                expandedOverride = sectionExpandedState["business"],
+                onExpandedChange = { sectionExpandedState["business"] = it },
+                toggleTestTag = "settings_section_business_toggle"
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = bizName,
@@ -753,23 +923,31 @@ fun SettingsScreen(
                         colors = firozaFieldColors(),
                         modifier = Modifier.fillMaxWidth().testTag("settings_biz_name_input")
                     )
-                    OutlinedTextField(
-                        value = bizAddr,
-                        onValueChange = { bizAddr = it },
-                        label = { Text(str(StrKey.address)) },
-                        singleLine = true,
-                        shape = FirozaFieldShape,
-                        colors = firozaFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = bizPhone,
-                        onValueChange = { bizPhone = it },
-                        label = { Text(str(StrKey.phone)) },
-                        singleLine = true,
-                        shape = FirozaFieldShape,
-                        colors = firozaFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
+                    FirozaResponsivePair(
+                        minTwoColumnWidth = 300.dp,
+                        spacing = 8.dp,
+                        first = { mod ->
+                            OutlinedTextField(
+                                value = bizAddr,
+                                onValueChange = { bizAddr = it },
+                                label = { Text(str(StrKey.address)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                modifier = mod
+                            )
+                        },
+                        second = { mod ->
+                            OutlinedTextField(
+                                value = bizPhone,
+                                onValueChange = { bizPhone = it },
+                                label = { Text(str(StrKey.phone)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                modifier = mod
+                            )
+                        }
                     )
                     Button(
                         onClick = {
@@ -782,42 +960,78 @@ fun SettingsScreen(
                             )
                         },
                         shape = FirozaButtonShape,
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_biz_btn")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_save_biz_btn")
                     ) {
-                        Text(str(StrKey.save))
+                        Text(str(StrKey.save), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
 
             // Owner / Super Admin Business Rules, Alerts & Owner Security PIN
             if (user.isSuperOrOwner) {
-                FirozaSectionCard(title = str(StrKey.businessRules)) {
+                FirozaSectionCard(
+                    title = str(StrKey.businessRules),
+                    subtitle = "$overdueDaysThreshold ${str(StrKey.days)}",
+                    collapsible = true,
+                    initialExpanded = true,
+                    expandedOverride = sectionExpandedState["rules"],
+                    onExpandedChange = { sectionExpandedState["rules"] = it },
+                    toggleTestTag = "settings_section_rules_toggle"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = overdueDaysText,
-                                onValueChange = { overdueDaysText = it.filter(Char::isDigit) },
-                                label = { Text(str(StrKey.overdueThresholdDays)) },
-                                singleLine = true,
-                                shape = FirozaFieldShape,
-                                colors = firozaFieldColors(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f).testTag("settings_overdue_days_input")
-                            )
-                            Button(
-                                onClick = {
-                                    val days = overdueDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 30
-                                    overdueDaysText = days.toString()
-                                    onSaveOverdueDays(days)
-                                },
-                                shape = FirozaButtonShape,
-                                modifier = Modifier.height(52.dp).testTag("settings_save_overdue_days_btn")
-                            ) {
-                                Text(str(StrKey.save))
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            if (maxWidth >= 340.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = overdueDaysText,
+                                        onValueChange = { overdueDaysText = it.filter(Char::isDigit) },
+                                        label = { Text(str(StrKey.overdueThresholdDays), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f).testTag("settings_overdue_days_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val days = overdueDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 30
+                                            overdueDaysText = days.toString()
+                                            onSaveOverdueDays(days)
+                                        },
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.heightIn(min = 52.dp).testTag("settings_save_overdue_days_btn")
+                                    ) {
+                                        Text(str(StrKey.save), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = overdueDaysText,
+                                        onValueChange = { overdueDaysText = it.filter(Char::isDigit) },
+                                        label = { Text(str(StrKey.overdueThresholdDays), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.fillMaxWidth().testTag("settings_overdue_days_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val days = overdueDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 30
+                                            overdueDaysText = days.toString()
+                                            onSaveOverdueDays(days)
+                                        },
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_save_overdue_days_btn")
+                                    ) {
+                                        Text(str(StrKey.save), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
 
@@ -825,7 +1039,7 @@ fun SettingsScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
@@ -862,41 +1076,56 @@ fun SettingsScreen(
                                 }
                             },
                             shape = FirozaButtonShape,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("settings_check_alerts_btn")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_check_alerts_btn")
                         ) {
                             Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(str(StrKey.checkAlertsNow))
+                            Text(str(StrKey.checkAlertsNow), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         HorizontalDivider()
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text(str(StrKey.securityPin), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        text = if (securitySettings.hasPin) "PIN Active" else str(StrKey.pinLengthHint),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (securitySettings.hasPin) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val pinInfo: @Composable (Modifier) -> Unit = { pMod ->
+                                Row(
+                                    modifier = pMod,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column {
+                                        Text(str(StrKey.securityPin), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            text = if (securitySettings.hasPin) "PIN Active" else str(StrKey.pinLengthHint),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (securitySettings.hasPin) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
-                            OutlinedButton(
-                                onClick = { showPinSetupDialog = true },
-                                shape = FirozaButtonShape,
-                                modifier = Modifier.testTag("settings_setup_pin_btn")
-                            ) {
-                                Text(str(StrKey.setOwnerPin))
+                            val pinBtn: @Composable (Modifier) -> Unit = { bMod ->
+                                OutlinedButton(
+                                    onClick = { showPinSetupDialog = true },
+                                    shape = FirozaButtonShape,
+                                    modifier = bMod.heightIn(min = 48.dp).testTag("settings_setup_pin_btn")
+                                ) {
+                                    Text(str(StrKey.setOwnerPin), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (maxWidth >= 340.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    pinInfo(Modifier.weight(1f))
+                                    pinBtn(Modifier)
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pinInfo(Modifier.fillMaxWidth())
+                                    pinBtn(Modifier.fillMaxWidth())
+                                }
                             }
                         }
 
@@ -906,7 +1135,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(str(StrKey.lockOnLaunch), style = MaterialTheme.typography.bodyMedium)
+                                Text(str(StrKey.lockOnLaunch), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
                                 Switch(
                                     checked = securitySettings.lockOnLaunch,
                                     onCheckedChange = onSetPinLockOnLaunch,
@@ -919,20 +1148,20 @@ fun SettingsScreen(
                                     Button(
                                         onClick = onLockNow,
                                         shape = FirozaButtonShape,
-                                        modifier = mod.heightIn(min = 44.dp).testTag("settings_lock_now_btn")
+                                        modifier = mod.heightIn(min = 48.dp).testTag("settings_lock_now_btn")
                                     ) {
                                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(str(StrKey.securityPin))
+                                        Text(str(StrKey.securityPin), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 },
                                 second = { mod ->
                                     OutlinedButton(
                                         onClick = onClearOwnerPin,
                                         shape = FirozaButtonShape,
-                                        modifier = mod.heightIn(min = 44.dp).testTag("settings_clear_pin_btn")
+                                        modifier = mod.heightIn(min = 48.dp).testTag("settings_clear_pin_btn")
                                     ) {
-                                        Text(str(StrKey.clearPin))
+                                        Text(str(StrKey.clearPin), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             )
@@ -948,7 +1177,17 @@ fun SettingsScreen(
                 }
 
                 // 1. 360° Full Backup Card
-                FirozaSectionCard(title = str(StrKey.backup)) {
+                val backupLastAt = lastBackupSummary?.exportedAt ?: lastBackupMeta?.exportedAt
+                FirozaSectionCard(
+                    title = str(StrKey.backup),
+                    subtitle = backupLastAt?.let { "${str(StrKey.lastSavedBackup)}: ${Formatters.formatDateTime(it)}" }
+                        ?: "${sales.size} ${str(StrKey.sales)} · $productCount ${str(StrKey.products)}",
+                    collapsible = true,
+                    initialExpanded = false,
+                    expandedOverride = sectionExpandedState["backup"],
+                    onExpandedChange = { sectionExpandedState["backup"] = it },
+                    toggleTestTag = "settings_section_backup_toggle"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = str(StrKey.backupScope),
@@ -1069,7 +1308,13 @@ fun SettingsScreen(
                 if (safetySnapshotMeta != null) {
                     FirozaSectionCard(
                         title = str(StrKey.safetyRollbackTitle),
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                        subtitle = Formatters.formatDateTime(safetySnapshotMeta.createdAt),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                        collapsible = true,
+                        initialExpanded = true,
+                        expandedOverride = sectionExpandedState["rollback"],
+                        onExpandedChange = { sectionExpandedState["rollback"] = it },
+                        toggleTestTag = "settings_section_rollback_toggle"
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
@@ -1098,7 +1343,7 @@ fun SettingsScreen(
                                         onClick = { showRollbackConfirmDialog = true },
                                         enabled = !busy,
                                         shape = FirozaButtonShape,
-                                        modifier = mod.heightIn(min = 44.dp).testTag("settings_rollback_safety_btn")
+                                        modifier = mod.heightIn(min = 48.dp).testTag("settings_rollback_safety_btn")
                                     ) {
                                         Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
@@ -1115,7 +1360,7 @@ fun SettingsScreen(
                                         },
                                         enabled = !busy,
                                         shape = FirozaButtonShape,
-                                        modifier = mod.heightIn(min = 44.dp)
+                                        modifier = mod.heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
@@ -1128,7 +1373,15 @@ fun SettingsScreen(
                 }
 
                 // 3. 360° Restore Card
-                FirozaSectionCard(title = str(StrKey.restore)) {
+                FirozaSectionCard(
+                    title = str(StrKey.restore),
+                    subtitle = loadedRestoreName.ifBlank { null },
+                    collapsible = true,
+                    initialExpanded = false,
+                    expandedOverride = sectionExpandedState["restore"],
+                    onExpandedChange = { sectionExpandedState["restore"] = it },
+                    toggleTestTag = "settings_section_restore_toggle"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(str(StrKey.restoreScope), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(str(StrKey.safetyBackup), style = MaterialTheme.typography.bodySmall, color = semantic.warning)
@@ -1306,7 +1559,13 @@ fun SettingsScreen(
                 // 4. 360° Reset Card (Business Reset vs Factory Full Reset)
                 FirozaSectionCard(
                     title = str(StrKey.resetAll),
-                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f)
+                    subtitle = if (resetMode == ResetMode.FACTORY_FULL) str(StrKey.resetModeFactory) else str(StrKey.resetModeBusiness),
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f),
+                    collapsible = true,
+                    initialExpanded = false,
+                    expandedOverride = sectionExpandedState["reset"],
+                    onExpandedChange = { sectionExpandedState["reset"] = it },
+                    toggleTestTag = "settings_section_reset_toggle"
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         FirozaResponsivePair(
@@ -1347,22 +1606,34 @@ fun SettingsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                             enabled = !busy && resetPhrase == FirozaRepository.RESET_PHRASE,
                             shape = FirozaButtonShape,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_reset_confirm_btn")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_reset_confirm_btn")
                         ) {
                             Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (resetMode == ResetMode.FACTORY_FULL) str(StrKey.resetModeFactory) else str(StrKey.resetModeBusiness))
+                            Text(
+                                text = if (resetMode == ResetMode.FACTORY_FULL) str(StrKey.resetModeFactory) else str(StrKey.resetModeBusiness),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
                 // Transaction Controls / Account Corrections
-                FirozaSectionCard(title = str(StrKey.transactionControls)) {
+                FirozaSectionCard(
+                    title = str(StrKey.transactionControls),
+                    subtitle = "${sales.size} ${str(StrKey.sales)} · ${expenses.size} ${str(StrKey.expenses)}",
+                    collapsible = true,
+                    initialExpanded = false,
+                    expandedOverride = sectionExpandedState["corr"],
+                    onExpandedChange = { sectionExpandedState["corr"] = it },
+                    toggleTestTag = "settings_section_corr_toggle"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(str(StrKey.transactionSafety), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
                                 "sales" to str(StrKey.sales),
@@ -1375,8 +1646,9 @@ fun SettingsScreen(
                                 OutlinedButton(
                                     onClick = { activeCorrTab = key; corrVisibleCount = 20 },
                                     shape = FirozaButtonShape,
-                                    border = if (activeCorrTab == key) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
-                                ) { Text(label) }
+                                    border = if (activeCorrTab == key) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = Modifier.heightIn(min = 44.dp)
+                                ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             }
                         }
 
@@ -1567,7 +1839,15 @@ fun SettingsScreen(
                 }
 
                 // Audit Log
-                FirozaSectionCard(title = str(StrKey.auditLog)) {
+                FirozaSectionCard(
+                    title = str(StrKey.auditLog),
+                    subtitle = "${auditLogs.size}",
+                    collapsible = true,
+                    initialExpanded = false,
+                    expandedOverride = sectionExpandedState["audit"],
+                    onExpandedChange = { sectionExpandedState["audit"] = it },
+                    toggleTestTag = "settings_section_audit_toggle"
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = auditQuery,
@@ -1608,7 +1888,7 @@ fun SettingsScreen(
                                 OutlinedButton(
                                     onClick = { auditVisibleCount += 25 },
                                     shape = FirozaButtonShape,
-                                    modifier = Modifier.fillMaxWidth().testTag("settings_audit_show_more")
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_audit_show_more")
                                 ) {
                                     Text("${str(StrKey.showMore)} (${filteredAudits.size - auditVisibleCount})")
                                 }
@@ -1619,6 +1899,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(12.dp))
+        }
         }
     }
 
@@ -1860,7 +2141,126 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showCreateUserDialog) {
+        var uName by remember { mutableStateOf("") }
+        var uEmail by remember { mutableStateOf("") }
+        var uPhone by remember { mutableStateOf("") }
+        var uPwd by remember { mutableStateOf("") }
+        var uRole by remember { mutableStateOf("salesman") }
+        var pSales by remember { mutableStateOf(true) }
+        var pReturns by remember { mutableStateOf(true) }
+        var pRet by remember { mutableStateOf(true) }
+        var pPay by remember { mutableStateOf(true) }
+        var err by remember { mutableStateOf<String?>(null) }
+
+        FirozaFormDialog(
+            title = if (bn) "নতুন ইউজার তৈরি করুন" else "Create New User",
+            subtitle = if (bn) "রোল এবং অনুমতি নির্ধারণ করুন" else "Assign role and permissions",
+            onDismissRequest = { showCreateUserDialog = false },
+            actions = {
+                TextButton(onClick = { showCreateUserDialog = false }, shape = FirozaButtonShape) {
+                    Text(str(StrKey.cancel))
+                }
+                Button(
+                    onClick = {
+                        val cleanName = uName.trim()
+                        val cleanEmail = uEmail.trim().lowercase()
+                        if (cleanName.isEmpty() || cleanEmail.isEmpty()) {
+                            err = "Name and email required"
+                            return@Button
+                        }
+                        if (uPwd.length < 12) {
+                            err = "Password must be at least 12 characters"
+                            return@Button
+                        }
+                        onCreateUser(cleanName, uPhone.trim().ifBlank { null }, cleanEmail, uPwd, uRole, ActionPermissions(pSales, pReturns, pRet, pPay))
+                        showCreateUserDialog = false
+                        onShowToast(if (bn) "ইউজার সফলভাবে তৈরি হয়েছে" else "User created successfully")
+                    },
+                    shape = FirozaButtonShape,
+                    modifier = Modifier.testTag("settings_confirm_create_user_btn")
+                ) {
+                    Text(str(StrKey.confirm))
+                }
+            }
+        ) {
+            OutlinedTextField(
+                value = uName,
+                onValueChange = { uName = it; err = null },
+                label = { Text(if (bn) "পূর্ণ নাম" else "Full Name") },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("create_user_name_input")
+            )
+            OutlinedTextField(
+                value = uEmail,
+                onValueChange = { uEmail = it; err = null },
+                label = { Text(if (bn) "ইমেইল" else "Email") },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("create_user_email_input")
+            )
+            OutlinedTextField(
+                value = uPhone,
+                onValueChange = { uPhone = it; err = null },
+                label = { Text(if (bn) "ফোন নম্বর" else "Phone") },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("create_user_phone_input")
+            )
+            OutlinedTextField(
+                value = uPwd,
+                onValueChange = { uPwd = it; err = null },
+                label = { Text(str(StrKey.newPassword)) },
+                supportingText = { Text(str(StrKey.passwordGuidance)) },
+                singleLine = true,
+                shape = FirozaFieldShape,
+                colors = firozaFieldColors(),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().testTag("create_user_pwd_input")
+            )
+
+            Text(str(StrKey.role), fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CurrentUser.ALL_ROLES.forEach { roleCode ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { uRole = roleCode }
+                            .padding(end = 8.dp)
+                            .testTag("create_role_$roleCode")
+                    ) {
+                        RadioButton(selected = uRole == roleCode, onClick = { uRole = roleCode })
+                        Text(userRoleDisplayLabel(roleCode), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
+            if (uRole == "salesman") {
+                HorizontalDivider()
+                Text(str(StrKey.permissions), fontWeight = FontWeight.SemiBold)
+                PermissionToggleRow(str(StrKey.sales), pSales) { pSales = it }
+                PermissionToggleRow(str(StrKey.returnGoods), pReturns) { pReturns = it }
+                PermissionToggleRow(str(StrKey.retailers), pRet) { pRet = it }
+                PermissionToggleRow(str(StrKey.collectPayment), pPay) { pPay = it }
+            }
+
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }
+
+
 
 @Composable
 private fun BackupCountBadge(label: String, count: Int) {
@@ -1979,12 +2379,12 @@ private fun CorrectionRow(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             RecordActionsInline(
                 canEdit = canEdit,

@@ -2,10 +2,17 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +40,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -59,15 +68,18 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -75,11 +87,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.StockReceiptEntity
 import com.example.data.local.UserEntity
 import com.example.domain.BatchPurchaseLine
+import com.example.domain.BulkProductImportLine
 import com.example.domain.BusinessInfo
 import com.example.domain.CurrentUser
 import com.example.domain.ImeiCheckResult
@@ -102,6 +116,7 @@ import com.example.ui.components.FirozaEntityDropdown
 import com.example.ui.components.FirozaFieldShape
 import com.example.ui.components.FirozaFormDialog
 import com.example.ui.components.FirozaResponsivePair
+import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.ImeiScannerPanel
 import com.example.ui.components.ProductAddComposer
 import com.example.ui.components.RecordActionDialog
@@ -111,6 +126,7 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.CsvImportHelper
+import com.example.util.ExcelImportHelper
 import com.example.util.Formatters
 import com.example.util.PrintAndExport
 
@@ -158,6 +174,13 @@ fun ProductsScreen(
     ) -> Unit = { _, _, _, _, _, _ -> },
     onLoadReceipts: suspend (productId: String) -> List<StockReceiptEntity>,
     onManageRecord: (table: String, id: String, action: String, values: RecordUpdateValues?, reason: String) -> Unit,
+    onBulkImportExcel: (
+        lines: List<BulkProductImportLine>,
+        defaultSupplier: String,
+        defaultPurchaseRef: String,
+        defaultReceivedOn: String,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, onDone -> onDone() },
     onNavigateToStockIssue: () -> Unit = {},
     onOpenImeiTracker: () -> Unit = {},
     onShowToast: (String) -> Unit
@@ -217,8 +240,8 @@ fun ProductsScreen(
         }
     }
 
-    val csvImportedTpl = str(StrKey.csvImportedCount)
-    val noValidCsvMsg = str(StrKey.noData)
+    var showExcelImportDialog by remember { mutableStateOf(false) }
+
     val csvHeaders = listOf(str(StrKey.labelName), str(StrKey.model), str(StrKey.stock), str(StrKey.sellingPrice), str(StrKey.latestPurchaseCost))
     val exportCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
@@ -234,354 +257,333 @@ fun ProductsScreen(
             onShowToast("CSV exported")
         }
     }
-    val importCatalogLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            val text = PrintAndExport.readTextFromUri(context, uri)
-            val drafts = CsvImportHelper.parseProductCsv(text)
-            if (drafts.isEmpty()) {
-                onShowToast(noValidCsvMsg)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useTwoColumns = maxWidth >= 740.dp
+        val contentPadding = if (maxWidth >= 600.dp) 20.dp else 14.dp
+        val productRows = remember(filtered, useTwoColumns) {
+            if (useTwoColumns) filtered.chunked(2) else emptyList()
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (user.isAdmin) {
+                item(key = "add_product_card") {
+                    Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                        ProductAddComposer(
+                            busy = busy,
+                            existingProducts = products,
+                            onAddBatch = onAddProductsBatch,
+                            onShowToast = onShowToast
+                        )
+                    }
+                }
+            }
+
+            item(key = "filter_bar") {
+                Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                    FirozaSectionCard(
+                        title = str(StrKey.products),
+                        subtitle = "${filtered.size} / ${products.size}",
+                        collapsible = true,
+                        initialExpanded = true,
+                        toggleTestTag = "products_filters_toggle"
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                if (maxWidth >= 360.dp) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = search,
+                                            onValueChange = { search = it },
+                                            placeholder = { Text(str(StrKey.searchProduct), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            modifier = Modifier.weight(1f).testTag("product_search_input")
+                                        )
+                                        OutlinedButton(
+                                            onClick = { exportCsvLauncher.launch("firoza_products.csv") },
+                                            shape = FirozaButtonShape,
+                                            contentPadding = PaddingValues(horizontal = 14.dp),
+                                            modifier = Modifier.height(56.dp).testTag("product_export_csv_btn")
+                                        ) {
+                                            Icon(Icons.Default.Download, contentDescription = str(StrKey.export))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { PrintAndExport.printStockReport(context, lang, businessInfo, filtered) },
+                                            shape = FirozaButtonShape,
+                                            contentPadding = PaddingValues(horizontal = 14.dp),
+                                            modifier = Modifier.height(56.dp).testTag("product_print_pdf_btn")
+                                        ) {
+                                            Icon(Icons.Default.Print, contentDescription = str(StrKey.stockReport))
+                                        }
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = search,
+                                            onValueChange = { search = it },
+                                            placeholder = { Text(str(StrKey.searchProduct), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            modifier = Modifier.fillMaxWidth().testTag("product_search_input")
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { exportCsvLauncher.launch("firoza_products.csv") },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("product_export_csv_btn")
+                                            ) {
+                                                Icon(Icons.Default.Download, contentDescription = str(StrKey.export), modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.export), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { PrintAndExport.printStockReport(context, lang, businessInfo, filtered) },
+                                                shape = FirozaButtonShape,
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("product_print_pdf_btn")
+                                            ) {
+                                                Icon(Icons.Default.Print, contentDescription = str(StrKey.stockReport), modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.stockReport), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Brand & Color Variation Dropdown filters
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 280.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    BrandFilterDropdown(
+                                        selectedBrand = selectedBrandFilter,
+                                        brands = allBrandOptions,
+                                        onSelectBrand = { selectedBrandFilter = it },
+                                        modifier = mod.testTag("product_filter_brand_dropdown")
+                                    )
+                                },
+                                second = { mod ->
+                                    ColorFilterDropdown(
+                                        selectedColor = selectedColorFilter,
+                                        colors = allColorOptions,
+                                        onSelectColor = { selectedColorFilter = it },
+                                        modifier = mod.testTag("product_filter_color_dropdown")
+                                    )
+                                }
+                            )
+
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = typeFilter == 0,
+                                    onClick = { typeFilter = 0 },
+                                    label = { Text("${str(StrKey.allTypes)} (${products.size})") }
+                                )
+                                FilterChip(
+                                    selected = typeFilter == 1,
+                                    onClick = { typeFilter = 1 },
+                                    label = { Text(str(StrKey.smartphone)) }
+                                )
+                                FilterChip(
+                                    selected = typeFilter == 2,
+                                    onClick = { typeFilter = 2 },
+                                    label = { Text(str(StrKey.buttonPhone)) }
+                                )
+                                FilterChip(
+                                    selected = lowStockOnly,
+                                    onClick = { lowStockOnly = !lowStockOnly },
+                                    label = { Text(str(StrKey.lowStockOnly)) },
+                                    modifier = Modifier.testTag("product_low_stock_chip")
+                                )
+                            }
+
+                            if (user.isAdmin) {
+                                if (products.isNotEmpty()) {
+                                    FirozaResponsivePair(
+                                        minTwoColumnWidth = 280.dp,
+                                        spacing = 8.dp,
+                                        first = { mod ->
+                                            Button(
+                                                onClick = {
+                                                    receiveInitialProduct = filtered.firstOrNull() ?: products.firstOrNull()
+                                                    receiveInitialSupplier = null
+                                                    showReceiveDialog = true
+                                                },
+                                                shape = FirozaButtonShape,
+                                                modifier = mod.heightIn(min = 48.dp).testTag("product_quick_purchase_btn")
+                                            ) {
+                                                Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.quickPurchase), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        },
+                                        second = { mod ->
+                                            OutlinedButton(
+                                                onClick = onNavigateToStockIssue,
+                                                shape = FirozaButtonShape,
+                                                modifier = mod.heightIn(min = 48.dp).testTag("product_goto_issue_btn")
+                                            ) {
+                                                Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.stockIssue), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onNavigateToStockIssue,
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("product_goto_issue_btn")
+                                    ) {
+                                        Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(str(StrKey.stockIssue), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 280.dp,
+                                    spacing = 8.dp,
+                                    first = { mod ->
+                                        OutlinedButton(
+                                            onClick = { showExcelImportDialog = true },
+                                            shape = FirozaButtonShape,
+                                            modifier = mod.heightIn(min = 48.dp).testTag("product_import_csv_btn")
+                                        ) {
+                                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(str(StrKey.importProductsExcel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    },
+                                    second = { mod ->
+                                        OutlinedButton(
+                                            onClick = onOpenImeiTracker,
+                                            shape = FirozaButtonShape,
+                                            modifier = mod.heightIn(min = 48.dp).testTag("product_imei_tracker_btn")
+                                        ) {
+                                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(str(StrKey.imeiTracker), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                )
+                            } else {
+                                OutlinedButton(
+                                    onClick = onOpenImeiTracker,
+                                    shape = FirozaButtonShape,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("product_imei_tracker_btn")
+                                ) {
+                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(str(StrKey.imeiTracker), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                item(key = "empty") {
+                    Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                        EmptyStateBanner(message = str(StrKey.noData))
+                    }
+                }
+            } else if (useTwoColumns) {
+                items(productRows, key = { row -> row.joinToString("_") { it.id } }) { row ->
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 1120.dp)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        row.forEach { p ->
+                            ProductItemCard(
+                                p = p,
+                                isAdmin = user.isAdmin,
+                                imeisCount = imeisByProduct[p.id]?.size ?: 0,
+                                onOpenImeiInspector = { imeiInspectorTarget = p },
+                                onOpenThreshold = { thresholdTarget = p },
+                                onEdit = { editTarget = p },
+                                onDelete = { deleteTarget = p },
+                                onReceiveStock = {
+                                    receiveInitialProduct = p
+                                    receiveInitialSupplier = null
+                                    showReceiveDialog = true
+                                },
+                                onOpenHistory = { historyTarget = p },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (row.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             } else {
-                onAddProductsBatch(drafts)
-                onShowToast(csvImportedTpl.format(drafts.size))
+                items(filtered, key = { it.id }) { p ->
+                    ProductItemCard(
+                        p = p,
+                        isAdmin = user.isAdmin,
+                        imeisCount = imeisByProduct[p.id]?.size ?: 0,
+                        onOpenImeiInspector = { imeiInspectorTarget = p },
+                        onOpenThreshold = { thresholdTarget = p },
+                        onEdit = { editTarget = p },
+                        onDelete = { deleteTarget = p },
+                        onReceiveStock = {
+                            receiveInitialProduct = p
+                            receiveInitialSupplier = null
+                            showReceiveDialog = true
+                        },
+                        onOpenHistory = { historyTarget = p },
+                        modifier = Modifier
+                            .widthIn(max = 1120.dp)
+                            .fillMaxWidth()
+                    )
+                }
+            }
+            item(key = "bottom_spacer") {
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (user.isAdmin) {
-            item(key = "add_product_card") {
-                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
-                    ProductAddComposer(
-                        busy = busy,
-                        existingProducts = products,
-                        onAddBatch = onAddProductsBatch,
-                        onShowToast = onShowToast
-                    )
+    if (showExcelImportDialog) {
+        com.example.ui.components.ProductExcelImportDialog(
+            products = products,
+            imeis = imeis,
+            busy = busy,
+            onDismiss = { showExcelImportDialog = false },
+            onConfirmImport = { lines, defSup, defRef, defDate ->
+                onBulkImportExcel(lines, defSup, defRef, defDate) {
+                    showExcelImportDialog = false
                 }
-            }
-        }
-
-        item(key = "filter_bar") {
-            Column(
-                modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text(str(StrKey.searchProduct)) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = FirozaFieldShape,
-                        colors = firozaFieldColors(),
-                        modifier = Modifier.weight(1f).testTag("product_search_input")
-                    )
-                    OutlinedButton(
-                        onClick = { exportCsvLauncher.launch("firoza_products.csv") },
-                        shape = FirozaButtonShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(56.dp).testTag("product_export_csv_btn")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = str(StrKey.export))
-                    }
-                    OutlinedButton(
-                        onClick = { PrintAndExport.printStockReport(context, lang, businessInfo, filtered) },
-                        shape = FirozaButtonShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(56.dp).testTag("product_print_pdf_btn")
-                    ) {
-                        Icon(Icons.Default.Print, contentDescription = str(StrKey.stockReport))
-                    }
-                }
-
-                // Brand & Color Variation Dropdown filters
-                FirozaResponsivePair(
-                    minTwoColumnWidth = 280.dp,
-                    spacing = 8.dp,
-                    first = { mod ->
-                        BrandFilterDropdown(
-                            selectedBrand = selectedBrandFilter,
-                            brands = allBrandOptions,
-                            onSelectBrand = { selectedBrandFilter = it },
-                            modifier = mod.testTag("product_filter_brand_dropdown")
-                        )
-                    },
-                    second = { mod ->
-                        ColorFilterDropdown(
-                            selectedColor = selectedColorFilter,
-                            colors = allColorOptions,
-                            onSelectColor = { selectedColorFilter = it },
-                            modifier = mod.testTag("product_filter_color_dropdown")
-                        )
-                    }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = typeFilter == 0,
-                        onClick = { typeFilter = 0 },
-                        label = { Text("${str(StrKey.allTypes)} (${products.size})") }
-                    )
-                    FilterChip(
-                        selected = typeFilter == 1,
-                        onClick = { typeFilter = 1 },
-                        label = { Text(str(StrKey.smartphone)) }
-                    )
-                    FilterChip(
-                        selected = typeFilter == 2,
-                        onClick = { typeFilter = 2 },
-                        label = { Text(str(StrKey.buttonPhone)) }
-                    )
-                    FilterChip(
-                        selected = lowStockOnly,
-                        onClick = { lowStockOnly = !lowStockOnly },
-                        label = { Text(str(StrKey.lowStockOnly)) },
-                        modifier = Modifier.testTag("product_low_stock_chip")
-                    )
-                }
-
-                if (user.isAdmin) {
-                    if (products.isNotEmpty()) {
-                        FirozaResponsivePair(
-                            minTwoColumnWidth = 280.dp,
-                            spacing = 8.dp,
-                            first = { mod ->
-                                Button(
-                                    onClick = {
-                                        receiveInitialProduct = filtered.firstOrNull() ?: products.firstOrNull()
-                                        receiveInitialSupplier = null
-                                        showReceiveDialog = true
-                                    },
-                                    shape = FirozaButtonShape,
-                                    modifier = mod.heightIn(min = 48.dp).testTag("product_quick_purchase_btn")
-                                ) {
-                                    Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(str(StrKey.quickPurchase))
-                                }
-                            },
-                            second = { mod ->
-                                OutlinedButton(
-                                    onClick = onNavigateToStockIssue,
-                                    shape = FirozaButtonShape,
-                                    modifier = mod.heightIn(min = 48.dp).testTag("product_goto_issue_btn")
-                                ) {
-                                    Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(str(StrKey.stockIssue))
-                                }
-                            }
-                        )
-                    } else {
-                        OutlinedButton(
-                            onClick = onNavigateToStockIssue,
-                            shape = FirozaButtonShape,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("product_goto_issue_btn")
-                        ) {
-                            Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(str(StrKey.stockIssue))
-                        }
-                    }
-                    FirozaResponsivePair(
-                        minTwoColumnWidth = 280.dp,
-                        spacing = 8.dp,
-                        first = { mod ->
-                            OutlinedButton(
-                                onClick = { importCatalogLauncher.launch(arrayOf("text/*", "text/csv")) },
-                                shape = FirozaButtonShape,
-                                modifier = mod.heightIn(min = 46.dp).testTag("product_import_csv_btn")
-                            ) {
-                                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(str(StrKey.importCsvCatalog))
-                            }
-                        },
-                        second = { mod ->
-                            OutlinedButton(
-                                onClick = onOpenImeiTracker,
-                                shape = FirozaButtonShape,
-                                modifier = mod.heightIn(min = 46.dp).testTag("product_imei_tracker_btn")
-                            ) {
-                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(str(StrKey.imeiTracker))
-                            }
-                        }
-                    )
-                } else {
-                    OutlinedButton(
-                        onClick = onOpenImeiTracker,
-                        shape = FirozaButtonShape,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("product_imei_tracker_btn")
-                    ) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(str(StrKey.imeiTracker))
-                    }
-                }
-            }
-        }
-
-        if (filtered.isEmpty()) {
-            item(key = "empty") {
-                Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
-                    EmptyStateBanner(message = str(StrKey.noData))
-                }
-            }
-        } else {
-            items(filtered, key = { it.id }) { p ->
-                val isLow = p.lowStockThreshold > 0 && p.stockQty < p.lowStockThreshold
-                val pImeis = imeisByProduct[p.id].orEmpty()
-                Card(
-                    modifier = Modifier
-                        .widthIn(max = 880.dp)
-                        .fillMaxWidth(),
-                    shape = FirozaCardShape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isLow) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = p.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                val sub = listOfNotNull(
-                                    p.model,
-                                    if (p.isSmartphone) str(StrKey.smartphone) else str(StrKey.buttonPhone)
-                                ).joinToString(" • ")
-                                Text(
-                                    text = sub,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            StatusPill(
-                                text = "${str(StrKey.stock)}: ${p.stockQty}",
-                                containerColor = if (isLow) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${str(StrKey.sellingPrice)}: ${Formatters.money(p.sellingPrice)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (p.costPrice != null) "${str(StrKey.latestPurchaseCost)}: ${Formatters.money(p.costPrice)}"
-                                else str(StrKey.unknownCost),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (p.costPrice != null) MaterialTheme.colorScheme.onSurfaceVariant else semantic.warning
-                            )
-                        }
-
-                        if (p.isSmartphone && pImeis.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = { imeiInspectorTarget = p },
-                                shape = FirozaButtonShape,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("product_imei_inspector_${p.id}")
-                            ) {
-                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("${str(StrKey.imeiInventory)} (${pImeis.size})")
-                            }
-                        }
-
-                        if (user.isAdmin) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = { thresholdTarget = p },
-                                    modifier = Modifier.testTag("product_threshold_btn_${p.id}")
-                                ) {
-                                    Text(
-                                        if (p.lowStockThreshold > 0) "${str(StrKey.stockThreshold)}: ${p.lowStockThreshold}"
-                                        else str(StrKey.thresholdUnset)
-                                    )
-                                }
-                                RecordActionsInline(
-                                    canEdit = true,
-                                    canDelete = true,
-                                    onEditClick = { editTarget = p },
-                                    onDeleteClick = { deleteTarget = p },
-                                    tagPrefix = "product_${p.id}"
-                                )
-                            }
-
-                            FirozaResponsivePair(
-                                minTwoColumnWidth = 260.dp,
-                                spacing = 8.dp,
-                                first = { mod ->
-                                    Button(
-                                        onClick = {
-                                            receiveInitialProduct = p
-                                            receiveInitialSupplier = null
-                                            showReceiveDialog = true
-                                        },
-                                        shape = FirozaButtonShape,
-                                        modifier = mod.heightIn(min = 46.dp).testTag("product_receive_btn_${p.id}")
-                                    ) {
-                                        Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(str(StrKey.receiveStock))
-                                    }
-                                },
-                                second = { mod ->
-                                    OutlinedButton(
-                                        onClick = { historyTarget = p },
-                                        shape = FirozaButtonShape,
-                                        modifier = mod.heightIn(min = 46.dp).testTag("product_history_btn_${p.id}")
-                                    ) {
-                                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(str(StrKey.receiptHistory))
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "bottom_spacer") {
-            Spacer(Modifier.height(12.dp))
-        }
+            },
+            onShowToast = onShowToast
+        )
     }
 
     if (showReceiveDialog && products.isNotEmpty()) {
@@ -700,6 +702,204 @@ fun ProductsScreen(
                 deleteTarget = null
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProductItemCard(
+    p: ProductStockRow,
+    isAdmin: Boolean,
+    imeisCount: Int,
+    onOpenImeiInspector: () -> Unit,
+    onOpenThreshold: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onReceiveStock: () -> Unit,
+    onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val semantic = LocalSemanticColors.current
+    val isLow = p.lowStockThreshold > 0 && p.stockQty < p.lowStockThreshold
+    val hasSecondarySection = (p.isSmartphone && imeisCount > 0) || isAdmin
+    var expanded by rememberSaveable("prod_card_${p.id}") { mutableStateOf(true) }
+
+    Card(
+        modifier = modifier,
+        shape = FirozaCardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isLow) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { m ->
+                        if (hasSecondarySection) {
+                            m.clip(RoundedCornerShape(10.dp)).clickable { expanded = !expanded }
+                        } else m
+                    },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    Text(
+                        text = p.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val sub = listOfNotNull(
+                        p.model,
+                        if (p.isSmartphone) str(StrKey.smartphone) else str(StrKey.buttonPhone)
+                    ).joinToString(" • ")
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    StatusPill(
+                        text = "${str(StrKey.stock)}: ${p.stockQty}",
+                        containerColor = if (isLow) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    if (hasSecondarySection) {
+                        IconButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .testTag("product_card_toggle_${p.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = if (expanded) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            FirozaResponsivePair(
+                minTwoColumnWidth = 260.dp,
+                spacing = 6.dp,
+                first = { mod ->
+                    Text(
+                        text = "${str(StrKey.sellingPrice)}: ${Formatters.money(p.sellingPrice)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = mod
+                    )
+                },
+                second = { mod ->
+                    Text(
+                        text = if (p.costPrice != null) "${str(StrKey.latestPurchaseCost)}: ${Formatters.money(p.costPrice)}"
+                        else str(StrKey.unknownCost),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (p.costPrice != null) MaterialTheme.colorScheme.onSurfaceVariant else semantic.warning,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = mod
+                    )
+                }
+            )
+
+            if (hasSecondarySection) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        if (p.isSmartphone && imeisCount > 0) {
+                            OutlinedButton(
+                                onClick = onOpenImeiInspector,
+                                shape = FirozaButtonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("product_imei_inspector_${p.id}")
+                            ) {
+                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("${str(StrKey.imeiInventory)} ($imeisCount)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        if (isAdmin) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TextButton(
+                                    onClick = onOpenThreshold,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("product_threshold_btn_${p.id}")
+                                ) {
+                                    Text(
+                                        if (p.lowStockThreshold > 0) "${str(StrKey.stockThreshold)}: ${p.lowStockThreshold}"
+                                        else str(StrKey.thresholdUnset),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                RecordActionsInline(
+                                    canEdit = true,
+                                    canDelete = true,
+                                    onEditClick = onEdit,
+                                    onDeleteClick = onDelete,
+                                    tagPrefix = "product_${p.id}"
+                                )
+                            }
+
+                            FirozaResponsivePair(
+                                minTwoColumnWidth = 240.dp,
+                                spacing = 8.dp,
+                                first = { mod ->
+                                    Button(
+                                        onClick = onReceiveStock,
+                                        shape = FirozaButtonShape,
+                                        modifier = mod.heightIn(min = 48.dp).testTag("product_receive_btn_${p.id}")
+                                    ) {
+                                        Icon(Icons.Default.Inventory, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(str(StrKey.receiveStock), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                },
+                                second = { mod ->
+                                    OutlinedButton(
+                                        onClick = onOpenHistory,
+                                        shape = FirozaButtonShape,
+                                        modifier = mod.heightIn(min = 48.dp).testTag("product_history_btn_${p.id}")
+                                    ) {
+                                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(str(StrKey.receiptHistory), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -933,7 +1133,12 @@ private fun ReceiveStockDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val text = PrintAndExport.readTextFromUri(context, uri)
+            val read = ExcelImportHelper.readSpreadsheetFromUri(context, uri)
+            val text = if (read.rows.isNotEmpty()) {
+                read.rows.flatten().joinToString("\n")
+            } else {
+                PrintAndExport.readTextFromUri(context, uri)
+            }
             val res = CsvImportHelper.parseImeiList(text)
             if (res.validImeis.isEmpty()) {
                 err = "No valid 15-digit IMEIs found in file"

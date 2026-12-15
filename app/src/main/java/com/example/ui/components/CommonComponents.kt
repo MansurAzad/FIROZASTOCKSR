@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Category
@@ -50,14 +57,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -344,10 +355,24 @@ fun QuickActionPill(
 fun FirozaSectionCard(
     title: String? = null,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     headerAction: (@Composable () -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
+    collapsible: Boolean = false,
+    initialExpanded: Boolean = true,
+    expandedOverride: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    toggleTestTag: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    var internalExpanded by rememberSaveable(title ?: "section") { mutableStateOf(initialExpanded) }
+    val isExpanded = if (!collapsible) true else (expandedOverride ?: internalExpanded)
+    val toggleExpanded: () -> Unit = {
+        val next = !isExpanded
+        internalExpanded = next
+        onExpandedChange?.invoke(next)
+    }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = FirozaCardShape,
@@ -356,32 +381,107 @@ fun FirozaSectionCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            if (title != null || headerAction != null) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (title != null) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .padding(end = 8.dp)
-                        )
-                    }
-                    if (headerAction != null) {
-                        Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                            headerAction()
+            if (title != null || headerAction != null || collapsible) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val wideHeader = maxWidth >= 460.dp
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val headerRowModifier = if (collapsible) {
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { toggleExpanded() }
+                                .minimumInteractiveComponentSize()
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
+                        Row(
+                            modifier = headerRowModifier,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
+                                if (title != null) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (!subtitle.isNullOrBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (wideHeader && headerAction != null) {
+                                    headerAction()
+                                }
+                                if (collapsible) {
+                                    val chevronMod = Modifier
+                                        .size(48.dp)
+                                        .let { m -> if (toggleTestTag != null) m.testTag(toggleTestTag) else m }
+                                    IconButton(
+                                        onClick = toggleExpanded,
+                                        modifier = chevronMod
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (!wideHeader && headerAction != null && isExpanded) {
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Start,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                headerAction()
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
-            content()
+
+            if (collapsible) {
+                AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (title != null || headerAction != null) {
+                            Spacer(Modifier.height(10.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        content()
+                    }
+                }
+            } else {
+                if (title != null || headerAction != null) {
+                    Spacer(Modifier.height(12.dp))
+                }
+                content()
+            }
         }
     }
 }
@@ -1128,3 +1228,113 @@ fun DateInputField(
         }
     }
 }
+
+
+
+@Composable
+fun userRoleDisplayLabel(role: String): String = when (role) {
+    "admin" -> str(StrKey.ownerRole)
+    "super_admin" -> str(StrKey.superAdminRole)
+    "dealer_admin" -> str(StrKey.dealerAdminRole)
+    "dealer_manager" -> str(StrKey.dealerManagerRole)
+    else -> str(StrKey.salesmanRole)
+}
+
+@Composable
+fun PermissionToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+fun FirozaCollapsibleSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    initialExpanded: Boolean = true,
+    subtitle: String? = null,
+    badge: (@Composable () -> Unit)? = null,
+    toggleTestTag: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(initialExpanded) }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = FirozaCardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }
+                    .minimumInteractiveComponentSize()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        badge?.invoke()
+                    }
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .let { m -> if (toggleTestTag != null) m.testTag(toggleTestTag) else m }
+                ) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    Spacer(Modifier.height(10.dp))
+                    content()
+                }
+            }
+        }
+    }
+}
+

@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,100 +36,127 @@ fun SalesmanSummaryView(
     val totalUnknownHand = summary.products.sumOf { it.unknownCostHand }
     val totalProfit = summary.products.sumOf { it.knownGrossProfit }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard(
-                label = str(StrKey.sales),
-                value = Formatters.money(summary.salesTotal),
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StatCard(
-                label = str(StrKey.cashInHand),
-                value = Formatters.money(summary.cashInHand),
-                highlightColor = if (summary.cashInHand > 0.01) semantic.warning else semantic.success,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val kpiCols = when {
+            maxWidth >= 640.dp -> 3
+            maxWidth >= 300.dp -> 2
+            else -> 1
         }
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard(
-                label = str(StrKey.deposited),
-                value = Formatters.money(summary.deposited),
-                highlightColor = semantic.success,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StatCard(
-                label = str(StrKey.retailerDue),
-                value = Formatters.money(summary.retailerDue),
-                highlightColor = if (summary.retailerDue > 0.01) MaterialTheme.colorScheme.error else null,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-        }
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard(
-                label = str(StrKey.goodsValue),
-                value = Formatters.money(totalHeldValue),
-                subtext = if (totalUnknownHand > 0) "${str(StrKey.unknownHeldCost)}: $totalUnknownHand" else null,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StatCard(
-                label = str(StrKey.knownGrossProfit),
-                value = Formatters.money(totalProfit),
-                subtext = if (summary.unknownCostSoldQty > 0) "${str(StrKey.unknownCostSold)}: ${summary.unknownCostSoldQty}" else null,
-                highlightColor = semantic.success,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-        }
-        StatCard(
-            label = str(StrKey.owesDealer),
-            value = Formatters.money(summary.owesDealer),
-            subtext = if (summary.owesDealerUnknownQty > 0) "${str(StrKey.unknownCost)}: ${summary.owesDealerUnknownQty}" else null,
-            modifier = Modifier.fillMaxWidth()
-        )
 
-        if (summary.monthlyTarget > 0.0 || summary.commissionRate > 0.0) {
-            FirozaSectionCard(title = str(StrKey.targetProgress)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (summary.monthlyTarget > 0.0) {
-                        val ratio = (summary.monthSales / summary.monthlyTarget).toFloat().coerceIn(0f, 1f)
-                        val pct = ((summary.monthSales / summary.monthlyTarget) * 100.0).coerceAtMost(999.0).toInt()
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                "${str(StrKey.monthSales)}: ${Formatters.money(summary.monthSales)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "${str(StrKey.monthlyTarget)}: ${Formatters.money(summary.monthlyTarget)} ($pct%)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { ratio },
-                            modifier = Modifier.fillMaxWidth().height(8.dp)
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val tiles = listOf(
+                Triple(str(StrKey.sales), Formatters.money(summary.salesTotal), null to null),
+                Triple(
+                    str(StrKey.cashInHand),
+                    Formatters.money(summary.cashInHand),
+                    null to (if (summary.cashInHand > 0.01) semantic.warning else semantic.success)
+                ),
+                Triple(str(StrKey.deposited), Formatters.money(summary.deposited), null to semantic.success),
+                Triple(
+                    str(StrKey.retailerDue),
+                    Formatters.money(summary.retailerDue),
+                    null to (if (summary.retailerDue > 0.01) MaterialTheme.colorScheme.error else null)
+                ),
+                Triple(
+                    str(StrKey.goodsValue),
+                    Formatters.money(totalHeldValue),
+                    (if (totalUnknownHand > 0) "${str(StrKey.unknownHeldCost)}: $totalUnknownHand" else null) to null
+                ),
+                Triple(
+                    str(StrKey.knownGrossProfit),
+                    Formatters.money(totalProfit),
+                    (if (summary.unknownCostSoldQty > 0) "${str(StrKey.unknownCostSold)}: ${summary.unknownCostSoldQty}" else null) to semantic.success
+                ),
+                Triple(
+                    str(StrKey.owesDealer),
+                    Formatters.money(summary.owesDealer),
+                    (if (summary.owesDealerUnknownQty > 0) "${str(StrKey.unknownCost)}: ${summary.owesDealerUnknownQty}" else null) to null
+                )
+            )
+            tiles.chunked(kpiCols).forEach { rowTiles ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowTiles.forEach { (label, value, subHighlight) ->
+                        StatCard(
+                            label = label,
+                            value = value,
+                            subtext = subHighlight.first,
+                            highlightColor = subHighlight.second,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                     }
-                    if (summary.commissionRate > 0.0) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                "${str(StrKey.commissionRate)}: ${summary.commissionRate}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    repeat(kpiCols - rowTiles.size) {
+                        Spacer(Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+
+            if (summary.monthlyTarget > 0.0 || summary.commissionRate > 0.0) {
+                FirozaSectionCard(
+                    title = str(StrKey.targetProgress),
+                    collapsible = true,
+                    initialExpanded = true,
+                    toggleTestTag = "salesman_target_toggle"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (summary.monthlyTarget > 0.0) {
+                            val ratio = (summary.monthSales / summary.monthlyTarget).toFloat().coerceIn(0f, 1f)
+                            val pct = ((summary.monthSales / summary.monthlyTarget) * 100.0).coerceAtMost(999.0).toInt()
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "${str(StrKey.monthSales)}: ${Formatters.money(summary.monthSales)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${str(StrKey.monthlyTarget)}: ${Formatters.money(summary.monthlyTarget)} ($pct%)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { ratio },
+                                modifier = Modifier.fillMaxWidth().height(8.dp)
                             )
-                            Text(
-                                "${str(StrKey.estimatedCommission)}: ${Formatters.money(summary.estimatedCommission)}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = semantic.success
-                            )
+                        }
+                        if (summary.commissionRate > 0.0) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "${str(StrKey.commissionRate)}: ${summary.commissionRate}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "${str(StrKey.estimatedCommission)}: ${Formatters.money(summary.estimatedCommission)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = semantic.success
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        if (summary.products.isNotEmpty()) {
-            FirozaSectionCard(title = str(StrKey.stockReport)) {
+            if (summary.products.isNotEmpty()) {
+                FirozaSectionCard(
+                    title = str(StrKey.stockReport),
+                    collapsible = true,
+                    initialExpanded = true,
+                    toggleTestTag = "salesman_stock_toggle"
+                ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     summary.products.forEachIndexed { idx, p ->
                         if (idx > 0) HorizontalDivider()
@@ -163,6 +193,7 @@ fun SalesmanSummaryView(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -47,7 +47,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
@@ -127,7 +126,6 @@ import com.example.i18n.StrKey
 import com.example.i18n.str
 import com.example.ui.MainViewModel
 import com.example.ui.UiEvent
-import com.example.ui.components.BusinessInfoDialog
 import com.example.ui.components.EmptyStateBanner
 import com.example.ui.components.FirozaButtonShape
 import com.example.ui.components.FirozaCardShape
@@ -145,7 +143,7 @@ import com.example.ui.screens.SettlementScreen
 import com.example.ui.screens.StockIssueScreen
 import com.example.ui.screens.SupplierDuesScreen
 import com.example.ui.screens.UserAccessScreen
-import com.example.ui.screens.userRoleDisplayLabel
+import com.example.ui.components.userRoleDisplayLabel
 import com.example.ui.theme.FirozaTheme
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.AlertNotifier
@@ -328,7 +326,6 @@ private fun FirozaMainShell(
     var deepLink by remember(user.id) { mutableStateOf(NavDeepLinkContext()) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
-    var showBusinessDialog by remember { mutableStateOf(false) }
     var showImeiTracker by remember { mutableStateOf(false) }
 
     val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
@@ -440,22 +437,13 @@ private fun FirozaMainShell(
                                     modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = str(currentRoute.key),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = businessInfo.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = str(currentRoute.key),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         },
                         actions = {
@@ -500,12 +488,6 @@ private fun FirozaMainShell(
                                 modifier = Modifier.testTag("topbar_lang_btn")
                             ) {
                                 Icon(Icons.Default.Language, contentDescription = str(StrKey.language))
-                            }
-                            IconButton(
-                                onClick = { showBusinessDialog = true },
-                                modifier = Modifier.testTag("topbar_business_btn")
-                            ) {
-                                Icon(Icons.Default.Business, contentDescription = str(StrKey.businessInfo))
                             }
                             IconButton(
                                 onClick = { showSignOutDialog = true },
@@ -666,6 +648,17 @@ private fun FirozaMainShell(
                                     onManageRecord = { table, id, act, vals, reason ->
                                         viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                     },
+                                    onBulkImportExcel = { lines, defSup, defRef, defDate, onDone ->
+                                        viewModel.importProductsFromExcel(lines, defSup, defRef, defDate) { res ->
+                                            onDone()
+                                            val msg = if (lang == AppLang.BN) {
+                                                "ইমপোর্ট সম্পন্ন: নতুন পণ্য ${res.createdProducts}টি, রসিদ ${res.stockReceiptsCreated}টি, IMEI ${res.imeisAdded}টি, বাটন ${res.buttonQtyAdded} পিস"
+                                            } else {
+                                                "Imported: ${res.createdProducts} products, ${res.stockReceiptsCreated} receipts, ${res.imeisAdded} IMEIs, ${res.buttonQtyAdded} non-IMEI pcs"
+                                            }
+                                            viewModel.showMessage(msg)
+                                        }
+                                    },
                                     onNavigateToStockIssue = { navigateTo(AppRoute.STOCK_ISSUE) },
                                     onOpenImeiTracker = { showImeiTracker = true },
                                     onShowToast = { viewModel.showMessage(it) }
@@ -788,6 +781,20 @@ private fun FirozaMainShell(
                                     },
                                     onRecordSalesReturn = { saleId, pid, imei, qty, refund, res, replImei, note ->
                                         viewModel.recordSalesReturn(saleId, pid, imei, qty, refund, res, replImei, note, doneMsg)
+                                    },
+                                    onAddRetailerWithTermsAndOpening = { n, p, a, sm, limit, disc, days, extra, openingBal ->
+                                        viewModel.addRetailer(n, p, a, sm, limit, doneMsg, disc, days, extra, openingBal)
+                                    },
+                                    onBulkImportRetailersExcel = { lines, defDate, onDone ->
+                                        viewModel.importRetailersFromExcel(lines, defDate) { res ->
+                                            onDone()
+                                            val msg = if (lang == AppLang.BN) {
+                                                "ইমপোর্ট সম্পন্ন: নতুন রিটেইলার ${res.createdRetailers}টি, ওপেনিং বাকি ${res.openingEntriesCreated}টি (${com.example.util.Formatters.money(res.totalOpeningBalance)})"
+                                            } else {
+                                                "Imported ${res.createdRetailers} retailers, ${res.openingEntriesCreated} opening balances (${com.example.util.Formatters.money(res.totalOpeningBalance)})"
+                                            }
+                                            viewModel.showMessage(msg)
+                                        }
                                     }
                                 )
                             }
@@ -984,7 +991,10 @@ private fun FirozaMainShell(
                                     onManageRecord = { table, id, act, vals, reason ->
                                         viewModel.manageBusinessRecord(table, id, act, vals, reason, doneMsg)
                                     },
-                                    onShowToast = { viewModel.showMessage(it) }
+                                                                         onCreateUser = { n, p, e, pwd, role, perms ->
+                                         viewModel.createUser(n, p, e, pwd, role, perms, doneMsg)
+                                     },
+                                     onShowToast = { viewModel.showMessage(it) }
                                 )
                             }
                         }
@@ -1147,16 +1157,6 @@ private fun FirozaMainShell(
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutDialog = false }, shape = FirozaButtonShape) { Text(str(StrKey.cancel)) }
-            }
-        )
-    }
-
-    if (showBusinessDialog) {
-        BusinessInfoDialog(
-            initial = businessInfo,
-            onDismiss = { showBusinessDialog = false },
-            onSave = { info ->
-                viewModel.saveBusinessInfo(info) { showBusinessDialog = false }
             }
         )
     }

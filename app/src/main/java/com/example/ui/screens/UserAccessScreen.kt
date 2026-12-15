@@ -69,6 +69,8 @@ import com.example.ui.components.FirozaSectionCard
 import com.example.ui.components.StatCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.firozaFieldColors
+import com.example.ui.components.userRoleDisplayLabel
+import com.example.ui.components.PermissionToggleRow
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.Formatters
 
@@ -508,31 +510,4 @@ fun UserAccessScreen(
     }
 }
 
-@Composable
-fun userRoleDisplayLabel(role: String): String = when (role) {
-    "admin" -> str(StrKey.ownerRole)
-    "super_admin" -> str(StrKey.superAdminRole)
-    "dealer_admin" -> str(StrKey.dealerAdminRole)
-    "dealer_manager" -> str(StrKey.dealerManagerRole)
-    else -> str(StrKey.salesmanRole)
-}
 
-@Composable
-private fun PermissionToggleRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}

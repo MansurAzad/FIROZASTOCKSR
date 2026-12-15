@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.BusinessInfo
 import com.example.domain.CloudSyncStatus
@@ -95,6 +99,7 @@ private data class KpiTileSpec(
     val onClick: (() -> Unit)? = null
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     user: CurrentUser,
@@ -143,7 +148,13 @@ fun DashboardScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val kpiColumns = if (maxWidth >= 600.dp) 3 else 2
+        val kpiColumns = when {
+            maxWidth >= 880.dp -> 4
+            maxWidth >= 560.dp -> 3
+            maxWidth >= 300.dp -> 2
+            else -> 1
+        }
+        val wrapQuickActions = maxWidth >= 600.dp
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -152,91 +163,49 @@ fun DashboardScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item(key = "quick_actions") {
-                Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
-                    Text(
-                        text = str(StrKey.quickActions),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                    FirozaSectionCard(
+                        title = str(StrKey.quickActions),
+                        collapsible = true,
+                        initialExpanded = true,
+                        toggleTestTag = "dashboard_quick_actions_toggle"
                     ) {
-                        if (user.isAdmin) {
-                            QuickActionPill(
-                                label = str(StrKey.newSale),
-                                icon = Icons.Default.PointOfSale,
-                                onClick = onNavigateToSales
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.stockIssue),
-                                icon = Icons.Default.LocalShipping,
-                                onClick = onNavigateToStockIssue
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.receiveStock),
-                                icon = Icons.Default.Inventory,
-                                onClick = { onNavigateToProducts(false) }
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.collectPayment),
-                                icon = Icons.Default.Storefront,
-                                onClick = { onNavigateToRetailers(null, true) }
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.supplierDues),
-                                icon = Icons.Default.ReceiptLong,
-                                onClick = onNavigateToSupplierDues
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.settlement),
-                                icon = Icons.Default.AccountBalanceWallet,
-                                onClick = { onNavigateToSettlement(null) }
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.salesmen),
-                                icon = Icons.Default.Group,
-                                onClick = onNavigateToSalesmen
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.expenses),
-                                icon = Icons.Default.Receipt,
-                                onClick = onNavigateToExpenses
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.imeiTracker),
-                                icon = Icons.Default.QrCodeScanner,
-                                onClick = onOpenImeiTracker
-                            )
-                        } else {
-                            if (user.permissions.sales) {
-                                QuickActionPill(
-                                    label = str(StrKey.newSale),
-                                    icon = Icons.Default.PointOfSale,
-                                    onClick = onNavigateToSales
-                                )
+                        val actionContent: @Composable () -> Unit = {
+                            if (user.isAdmin) {
+                                QuickActionPill(label = str(StrKey.newSale), icon = Icons.Default.PointOfSale, onClick = onNavigateToSales)
+                                QuickActionPill(label = str(StrKey.stockIssue), icon = Icons.Default.LocalShipping, onClick = onNavigateToStockIssue)
+                                QuickActionPill(label = str(StrKey.receiveStock), icon = Icons.Default.Inventory, onClick = { onNavigateToProducts(false) })
+                                QuickActionPill(label = str(StrKey.collectPayment), icon = Icons.Default.Storefront, onClick = { onNavigateToRetailers(null, true) })
+                                QuickActionPill(label = str(StrKey.supplierDues), icon = Icons.Default.ReceiptLong, onClick = onNavigateToSupplierDues)
+                                QuickActionPill(label = str(StrKey.settlement), icon = Icons.Default.AccountBalanceWallet, onClick = { onNavigateToSettlement(null) })
+                                QuickActionPill(label = str(StrKey.salesmen), icon = Icons.Default.Group, onClick = onNavigateToSalesmen)
+                                QuickActionPill(label = str(StrKey.expenses), icon = Icons.Default.Receipt, onClick = onNavigateToExpenses)
+                                QuickActionPill(label = str(StrKey.imeiTracker), icon = Icons.Default.QrCodeScanner, onClick = onOpenImeiTracker)
+                            } else {
+                                if (user.permissions.sales) {
+                                    QuickActionPill(label = str(StrKey.newSale), icon = Icons.Default.PointOfSale, onClick = onNavigateToSales)
+                                }
+                                QuickActionPill(label = str(StrKey.collectPayment), icon = Icons.Default.Storefront, onClick = { onNavigateToRetailers(null, true) })
+                                QuickActionPill(label = str(StrKey.settlement), icon = Icons.Default.AccountBalanceWallet, onClick = { onNavigateToSettlement(null) })
+                                QuickActionPill(label = str(StrKey.expenses), icon = Icons.Default.Receipt, onClick = onNavigateToExpenses)
+                                QuickActionPill(label = str(StrKey.imeiTracker), icon = Icons.Default.QrCodeScanner, onClick = onOpenImeiTracker)
                             }
-                            QuickActionPill(
-                                label = str(StrKey.collectPayment),
-                                icon = Icons.Default.Storefront,
-                                onClick = { onNavigateToRetailers(null, true) }
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.settlement),
-                                icon = Icons.Default.AccountBalanceWallet,
-                                onClick = { onNavigateToSettlement(null) }
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.expenses),
-                                icon = Icons.Default.Receipt,
-                                onClick = onNavigateToExpenses
-                            )
-                            QuickActionPill(
-                                label = str(StrKey.imeiTracker),
-                                icon = Icons.Default.QrCodeScanner,
-                                onClick = onOpenImeiTracker
-                            )
+                        }
+                        if (wrapQuickActions) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                actionContent()
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                actionContent()
+                            }
                         }
                     }
                 }
@@ -244,7 +213,7 @@ fun DashboardScreen(
 
             if (insights == null) {
                 item(key = "loading") {
-                    Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         EmptyStateBanner(message = str(StrKey.loading))
                     }
                 }
@@ -359,28 +328,38 @@ fun DashboardScreen(
                     }
                 }
 
-                Column(
-                    modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    baseKpis.chunked(kpiColumns).forEach { rowSpecs ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                    FirozaSectionCard(
+                        title = str(StrKey.dashboard),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        collapsible = true,
+                        initialExpanded = true,
+                        toggleTestTag = "dashboard_kpi_toggle"
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            rowSpecs.forEach { spec ->
-                                StatCard(
-                                    label = spec.label,
-                                    value = spec.value,
-                                    subtext = spec.subtext,
-                                    highlightColor = spec.highlightColor,
-                                    icon = spec.icon,
-                                    onClick = spec.onClick,
-                                    modifier = Modifier.weight(1f).fillMaxHeight()
-                                )
-                            }
-                            repeat(kpiColumns - rowSpecs.size) {
-                                Spacer(Modifier.weight(1f).fillMaxHeight())
+                            baseKpis.chunked(kpiColumns).forEach { rowSpecs ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowSpecs.forEach { spec ->
+                                        StatCard(
+                                            label = spec.label,
+                                            value = spec.value,
+                                            subtext = spec.subtext,
+                                            highlightColor = spec.highlightColor,
+                                            icon = spec.icon,
+                                            onClick = spec.onClick,
+                                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                        )
+                                    }
+                                    repeat(kpiColumns - rowSpecs.size) {
+                                        Spacer(Modifier.weight(1f).fillMaxHeight())
+                                    }
+                                }
                             }
                         }
                     }
@@ -388,9 +367,12 @@ fun DashboardScreen(
             }
 
             item(key = "overdue_section") {
-                Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                     FirozaSectionCard(
                         title = "${str(StrKey.overdueRetailers)} (${insights.overdueDaysThreshold} ${str(StrKey.days)}+)",
+                        collapsible = true,
+                        initialExpanded = true,
+                        toggleTestTag = "dashboard_overdue_toggle",
                         headerAction = if (insights.overdue.isNotEmpty()) {
                             {
                                 OutlinedButton(
@@ -398,7 +380,7 @@ fun DashboardScreen(
                                         PrintAndExport.printOverdueRetailers(context, lang, businessInfo, insights.overdue)
                                     },
                                     shape = FirozaButtonShape,
-                                    modifier = Modifier.testTag("dashboard_print_overdue_btn")
+                                    modifier = Modifier.heightIn(min = 44.dp).testTag("dashboard_print_overdue_btn")
                                 ) {
                                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -491,10 +473,13 @@ fun DashboardScreen(
 
             if (user.isAdmin && insights.lowStock.isNotEmpty()) {
                 item(key = "low_stock_alert") {
-                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         FirozaSectionCard(
                             title = str(StrKey.lowStockAlert),
-                            containerColor = semantic.warningContainer.copy(alpha = 0.45f)
+                            containerColor = semantic.warningContainer.copy(alpha = 0.45f),
+                            collapsible = true,
+                            initialExpanded = true,
+                            toggleTestTag = "dashboard_low_stock_toggle"
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 insights.lowStock.forEach { p ->
@@ -504,7 +489,7 @@ fun DashboardScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable { onNavigateToProducts(true) }
                                             .padding(vertical = 4.dp, horizontal = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -518,7 +503,9 @@ fun DashboardScreen(
                                             Text(
                                                 "${p.name}${if (!p.model.isNullOrBlank()) " (${p.model})" else ""}",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         StatusPill(
@@ -539,7 +526,7 @@ fun DashboardScreen(
 
             if (user.isAdmin) {
                 item(key = "supabase_sync_monitor") {
-                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         SupabaseSyncMonitorCard(
                             status = cloudSyncStatus,
                             busy = busy,
@@ -551,13 +538,13 @@ fun DashboardScreen(
                 }
 
                 item(key = "sr_brand_analytics") {
-                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         SrBrandSalesAnalyticsCard(rows = srBrandAnalytics)
                     }
                 }
 
                 item(key = "dealer_risk") {
-                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         DealerRiskSection(
                             risks = dealerRisks,
                             businessInfo = businessInfo,
@@ -570,14 +557,17 @@ fun DashboardScreen(
                 }
 
                 item(key = "salesmen_summary") {
-                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         FirozaSectionCard(
                             title = str(StrKey.salesmen),
+                            collapsible = true,
+                            initialExpanded = true,
+                            toggleTestTag = "dashboard_salesmen_toggle",
                             headerAction = {
                                 OutlinedButton(
                                     onClick = { exportCsvLauncher.launch("firoza_salesmen_summary.csv") },
                                     shape = FirozaButtonShape,
-                                    modifier = Modifier.testTag("dashboard_export_salesmen_btn")
+                                    modifier = Modifier.heightIn(min = 44.dp).testTag("dashboard_export_salesmen_btn")
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -601,11 +591,11 @@ fun DashboardScreen(
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text(s.fullName, fontWeight = FontWeight.SemiBold)
+                                                    Text(s.fullName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     Text(
                                                         "${str(StrKey.sales)}: ${Formatters.money(s.salesTotal)} • ${str(StrKey.deposited)}: ${Formatters.money(s.deposited)}",
                                                         style = MaterialTheme.typography.bodySmall,
@@ -638,7 +628,7 @@ fun DashboardScreen(
                 }
             } else if (selfSummary != null) {
                 item(key = "self_summary") {
-                    Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
+                    Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
                         SalesmanSummaryView(summary = selfSummary)
                     }
                 }

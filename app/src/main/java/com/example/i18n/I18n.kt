@@ -479,7 +479,17 @@ enum class StrKey {
     collectionRateLabel,
     dueRecoveredLabel,
     unitsSoldLabel,
-    tapBarToInspect
+    tapBarToInspect,
+    bulkExcelImport,
+    importProductsExcel,
+    importRetailersExcel,
+    downloadSampleExcel,
+    chooseExcelFile,
+    confirmAndImport,
+    openingBalance,
+    openingDateLabel,
+    excelImportSummary,
+    excelNoValidRows
 }
 
 object I18nDict {
@@ -1034,7 +1044,17 @@ object I18nDict {
         StrKey.collectionRateLabel to ("আদায়ের হার" to "Collection Rate"),
         StrKey.dueRecoveredLabel to ("বাকি আদায়" to "Due Recovered"),
         StrKey.unitsSoldLabel to ("বিক্রিত পিস" to "Units Sold"),
-        StrKey.tapBarToInspect to ("বিস্তারিত দেখতে যেকোনো SR বারে ট্যাপ করুন" to "Tap any SR bar to inspect breakdown")
+        StrKey.tapBarToInspect to ("বিস্তারিত দেখতে যেকোনো SR বারে ট্যাপ করুন" to "Tap any SR bar to inspect breakdown"),
+        StrKey.bulkExcelImport to ("এক্সেল বাল্ক ইমপোর্ট (.xlsx / .csv)" to "Excel Bulk Import (.xlsx / .csv)"),
+        StrKey.importProductsExcel to ("এক্সেল থেকে প্রোডাক্ট ও স্টক ইমপোর্ট" to "Bulk Import Products (IMEI / Non-IMEI)"),
+        StrKey.importRetailersExcel to ("এক্সেল থেকে রিটেইলার ও বাকি ইমপোর্ট" to "Bulk Import Retailers & Opening Due"),
+        StrKey.downloadSampleExcel to ("স্যাম্পল এক্সেল (.xlsx) ডাউনলোড" to "Download Sample Excel (.xlsx)"),
+        StrKey.chooseExcelFile to ("এক্সেল / CSV ফাইল বেছে নিন" to "Choose Excel / CSV File"),
+        StrKey.confirmAndImport to ("নিশ্চিত ও ইমপোর্ট করুন" to "Confirm & Import"),
+        StrKey.openingBalance to ("ওপেনিং ব্যালান্স (পূর্বের বাকি)" to "Opening Balance (Prev Due)"),
+        StrKey.openingDateLabel to ("বাকির তারিখ (YYYY-MM-DD)" to "Opening Date (YYYY-MM-DD)"),
+        StrKey.excelImportSummary to ("ইমপোর্ট প্রিভিউ ও যাচাইকরণ" to "Import Preview & Validation"),
+        StrKey.excelNoValidRows to ("কোনো বৈধ সারি পাওয়া যায়নি" to "No valid rows found in file")
     )
 
     fun get(key: StrKey, lang: AppLang): String {

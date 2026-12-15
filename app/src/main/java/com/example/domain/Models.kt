@@ -532,3 +532,68 @@ sealed interface RecordUpdateValues {
         val note: String?
     ) : RecordUpdateValues
 }
+
+data class BulkProductImportLine(
+    val rowNumbers: List<Int>,
+    val name: String,
+    val model: String?,
+    val isSmartphone: Boolean,
+    val sellingPrice: Double,
+    val unitCost: Double?,
+    val qty: Int,
+    val imeis: List<String>,
+    val supplier: String?,
+    val purchaseReference: String?,
+    val receivedOn: String?,
+    val lowStockThreshold: Int = 0,
+    val existingProductId: String? = null,
+    val error: String? = null
+) {
+    val isValid: Boolean get() = error == null
+}
+
+data class BulkProductImportPreview(
+    val lines: List<BulkProductImportLine>,
+    val totalRowsRead: Int,
+    val warningMessages: List<String> = emptyList(),
+    val fatalError: String? = null
+)
+
+data class BulkProductImportSummary(
+    val createdProducts: Int,
+    val stockReceiptsCreated: Int,
+    val imeisAdded: Int,
+    val buttonQtyAdded: Int
+)
+
+data class BulkRetailerImportLine(
+    val rowNumber: Int,
+    val name: String,
+    val phone: String?,
+    val address: String?,
+    val salesmanId: String,
+    val salesmanName: String,
+    val openingBalance: Double,
+    val openingDate: String?,
+    val creditLimit: Double = 0.0,
+    val discountPercent: Double = 0.0,
+    val paymentDueDays: Int = 30,
+    val isDuplicate: Boolean = false,
+    val error: String? = null
+) {
+    val isValid: Boolean get() = error == null && !isDuplicate
+}
+
+data class BulkRetailerImportPreview(
+    val lines: List<BulkRetailerImportLine>,
+    val totalRowsRead: Int,
+    val warningMessages: List<String> = emptyList(),
+    val fatalError: String? = null
+)
+
+data class BulkRetailerImportSummary(
+    val createdRetailers: Int,
+    val openingEntriesCreated: Int,
+    val totalOpeningBalance: Double,
+    val skippedDuplicates: Int
+)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -239,7 +242,12 @@ fun CartBuilder(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Barcode / IMEI scanner panel
-        FirozaSectionCard(title = str(StrKey.scanBarcodeTitle)) {
+        FirozaSectionCard(
+            title = str(StrKey.scanBarcodeTitle),
+            collapsible = true,
+            initialExpanded = true,
+            toggleTestTag = "cart_scanner_toggle"
+        ) {
             ImeiScannerPanel(
                 mode = mode,
                 salesmanId = salesmanId,
@@ -255,7 +263,13 @@ fun CartBuilder(
 
         // Unified multi-product selector list (Smartphones with variants & IMEIs + Button phones with qty steppers)
         if (eligibleProducts.isNotEmpty()) {
-            FirozaSectionCard(title = str(StrKey.multiSelectCatalog)) {
+            FirozaSectionCard(
+                title = str(StrKey.multiSelectCatalog),
+                subtitle = "${filteredCatalog.size} / ${eligibleProducts.size}",
+                collapsible = true,
+                initialExpanded = true,
+                toggleTestTag = "cart_catalog_toggle"
+            ) {
                 Column(
                     modifier = Modifier.animateContentSize(
                         animationSpec = spring(
@@ -286,7 +300,7 @@ fun CartBuilder(
                     )
 
                     FirozaResponsivePair(
-                        minTwoColumnWidth = 310.dp,
+                        minTwoColumnWidth = 280.dp,
                         first = { mod ->
                             BrandFilterDropdown(
                                 selectedBrand = selectedBrand,
@@ -345,12 +359,10 @@ fun CartBuilder(
                             .testTag("cart_quick_product_dropdown")
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilterChip(
                             selected = typeFilter == 0,
@@ -376,9 +388,10 @@ fun CartBuilder(
 
                     // Batch helper actions: Select All In-Hand (great for SR settlement/return) + Clear Cart
                     if (mode == "return" || cart.isNotEmpty()) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (mode == "return") {
                                 OutlinedButton(
@@ -398,8 +411,7 @@ fun CartBuilder(
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("cart_select_all_held_btn")
                                 ) {
                                     Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -410,7 +422,7 @@ fun CartBuilder(
                             if (cart.isNotEmpty()) {
                                 TextButton(
                                     onClick = { onCartChange(emptyList()) },
-                                    modifier = Modifier.height(40.dp).testTag("cart_clear_all_btn")
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("cart_clear_all_btn")
                                 ) {
                                     Text(str(StrKey.clearAll), color = MaterialTheme.colorScheme.error)
                                 }
@@ -457,6 +469,7 @@ fun CartBuilder(
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .clickable { expandedProducts[p.id] = !expanded }
+                                                    .minimumInteractiveComponentSize()
                                                     .padding(vertical = 2.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -478,7 +491,7 @@ fun CartBuilder(
                                                 }
                                                 Icon(
                                                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                    contentDescription = null,
+                                                    contentDescription = if (expanded) "Collapse" else "Expand",
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.padding(start = 8.dp)
                                                 )
@@ -574,28 +587,7 @@ fun CartBuilder(
                                             else MaterialTheme.colorScheme.outlineVariant
                                         )
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = p.name + if (!p.model.isNullOrBlank()) " (${p.model})" else "",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "${Formatters.money(p.sellingPrice)} · ${str(StrKey.stock)}: $avail",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-
+                                        val stepper: @Composable () -> Unit = {
                                             Surface(
                                                 shape = FirozaFieldShape,
                                                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -606,13 +598,14 @@ fun CartBuilder(
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.height(40.dp)
+                                                    modifier = Modifier.height(44.dp)
                                                 ) {
                                                     IconButton(
                                                         onClick = { setButtonQty(p, selectedQty - 1) },
                                                         enabled = selectedQty > 0,
                                                         modifier = Modifier
-                                                            .size(38.dp)
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(40.dp)
                                                             .testTag("catalog_btn_minus_${p.id}")
                                                     ) {
                                                         Icon(Icons.Default.Remove, contentDescription = "-", modifier = Modifier.size(16.dp))
@@ -658,10 +651,70 @@ fun CartBuilder(
                                                         onClick = { setButtonQty(p, selectedQty + 1) },
                                                         enabled = selectedQty < avail,
                                                         modifier = Modifier
-                                                            .size(38.dp)
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(40.dp)
                                                             .testTag("catalog_btn_plus_${p.id}")
                                                     ) {
                                                         Icon(Icons.Default.Add, contentDescription = "+", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        BoxWithConstraints(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            if (maxWidth >= 320.dp) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = p.name + if (!p.model.isNullOrBlank()) " (${p.model})" else "",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${Formatters.money(p.sellingPrice)} · ${str(StrKey.stock)}: $avail",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    stepper()
+                                                }
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = p.name + if (!p.model.isNullOrBlank()) " (${p.model})" else "",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "${Formatters.money(p.sellingPrice)} · ${str(StrKey.stock)}: $avail",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                        )
+                                                        stepper()
                                                     }
                                                 }
                                             }
@@ -677,7 +730,13 @@ fun CartBuilder(
 
         // Consolidated Cart lines summary & editable sale pricing
         if (cart.isNotEmpty()) {
-            FirozaSectionCard(title = "${str(StrKey.items)} (${cart.sumOf { it.qty }})") {
+            FirozaSectionCard(
+                title = "${str(StrKey.items)} (${cart.sumOf { it.qty }})",
+                subtitle = Formatters.money(cart.sumOf { it.qty * it.unitPrice }),
+                collapsible = true,
+                initialExpanded = true,
+                toggleTestTag = "cart_summary_toggle"
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     cart.forEachIndexed { idx, line ->
                         Card(

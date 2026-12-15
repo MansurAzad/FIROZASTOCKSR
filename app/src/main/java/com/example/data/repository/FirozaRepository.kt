@@ -26,6 +26,10 @@ import com.example.domain.ActionPermissions
 import com.example.domain.BackupPreviewInfo
 import com.example.domain.BackupSummary
 import com.example.domain.BatchPurchaseLine
+import com.example.domain.BulkProductImportLine
+import com.example.domain.BulkProductImportSummary
+import com.example.domain.BulkRetailerImportLine
+import com.example.domain.BulkRetailerImportSummary
 import com.example.domain.BusinessInfo
 import com.example.domain.CartLine
 import com.example.domain.CurrentUser
@@ -357,9 +361,22 @@ class FirozaRepository(
         email: String,
         password: String
     ) {
+        createUser(actorId, fullName, phone, email, password, "salesman", ActionPermissions(true, true, true, true))
+    }
+
+    suspend fun createUser(
+        actorId: String,
+        fullName: String,
+        phone: String?,
+        email: String,
+        password: String,
+        role: String,
+        permissions: ActionPermissions
+    ) {
         val actor = requireActiveSuperOrOwner(actorId)
         val cleanName = fullName.trim()
         val cleanEmail = email.trim().lowercase()
+        val cleanRole = role.trim().lowercase()
         if (cleanName.isEmpty() || cleanEmail.isEmpty()) {
             throw IllegalArgumentException("Full name and email are required")
         }
@@ -369,6 +386,7 @@ class FirozaRepository(
         if (db.userDao().getByEmail(cleanEmail) != null) {
             throw IllegalArgumentException("Email already exists")
         }
+        val isApprover = CurrentUser.isApproverRole(cleanRole)
         val now = System.currentTimeMillis()
         val newUser = UserEntity(
             id = UUID.randomUUID().toString(),
@@ -376,12 +394,12 @@ class FirozaRepository(
             passwordHash = hashPassword(password),
             fullName = cleanName,
             phone = phone?.trim()?.ifBlank { null },
-            role = "salesman",
+            role = cleanRole,
             active = true,
-            permSales = true,
-            permReturns = true,
-            permRetailerManage = true,
-            permCollectPayment = true,
+            permSales = if (isApprover) true else permissions.sales,
+            permReturns = if (isApprover) true else permissions.returns,
+            permRetailerManage = if (isApprover) true else permissions.retailerManage,
+            permCollectPayment = if (isApprover) true else permissions.collectPayment,
             createdAt = now
         )
         db.userDao().insert(newUser)
@@ -389,12 +407,12 @@ class FirozaRepository(
             BusinessAuditEntity(
                 id = UUID.randomUUID().toString(),
                 actor = actor.id,
-                action = "create_salesman",
+                action = "create_user",
                 entity = "profiles",
                 entityId = newUser.id,
-                reason = "Owner provisioned salesman account",
+                reason = "Admin provisioned user account with role $cleanRole",
                 beforeData = null,
-                afterData = JSONObject().put("full_name", cleanName).put("email", cleanEmail).toString(),
+                afterData = JSONObject().put("full_name", cleanName).put("email", cleanEmail).put("role", cleanRole).toString(),
                 createdAt = now
             )
         )
@@ -475,6 +493,175 @@ class FirozaRepository(
         }
         syncEngine.scheduleDebouncedPush()
         return cleaned.size
+    }
+
+    suspend fun importProductsWithStockBatch(
+        actorId: String,
+        lines: List<BulkProductImportLine>,
+        defaultSupplier: String,
+        defaultPurchaseRef: String,
+        defaultReceivedOn: String
+    ): BulkProductImportSummary {
+        val actor = requireActiveAdmin(actorId)
+        val validLines = lines.filter { it.isValid }
+        if (validLines.isEmpty()) {
+            throw IllegalArgumentException("No valid product rows to import")
+        }
+        val cleanDefaultSupplier = defaultSupplier.trim().ifBlank { "Opening / Excel Import" }
+        val cleanDefaultRef = defaultPurchaseRef.trim().ifBlank { "XLSX-${Formatters.todayIsoDhaka()}" }
+        val cleanDefaultDate = defaultReceivedOn.trim().ifBlank { Formatters.todayIsoDhaka() }
+
+        var createdProducts = 0
+        var receiptsCreated = 0
+        var imeisAdded = 0
+        var buttonQtyAdded = 0
+
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            var nextOrder = db.stockReceiptDao().maxOrder()
+            val batchImeisSeen = mutableSetOf<String>()
+
+            // Build lookup of current catalog products by normalized name + model
+            val existingByKey = db.productDao().getAll().associateBy {
+                "${it.name.trim().lowercase()}|${it.model?.trim()?.lowercase().orEmpty()}"
+            }.toMutableMap()
+
+            validLines.forEachIndexed { idx, line ->
+                val cleanName = line.name.trim()
+                val cleanModel = line.model?.trim()?.ifBlank { null }
+                if (cleanName.isEmpty() || line.sellingPrice < 0.0) {
+                    throw IllegalArgumentException("Invalid product name or price: $cleanName")
+                }
+
+                val key = "${cleanName.lowercase()}|${cleanModel?.lowercase().orEmpty()}"
+                var product = line.existingProductId?.let { db.productDao().getById(it) } ?: existingByKey[key]
+                if (product == null) {
+                    val created = ProductEntity(
+                        id = UUID.randomUUID().toString(),
+                        name = cleanName,
+                        model = cleanModel,
+                        sellingPrice = line.sellingPrice,
+                        costPrice = line.unitCost?.takeIf { it >= 0.0 },
+                        isSmartphone = line.isSmartphone,
+                        stockQty = 0,
+                        lowStockThreshold = line.lowStockThreshold.coerceAtLeast(0),
+                        createdAt = now + idx
+                    )
+                    db.productDao().insert(created)
+                    product = created
+                    existingByKey[key] = created
+                    createdProducts++
+                } else {
+                    val updatedSelling = if (line.sellingPrice > 0.0) line.sellingPrice else product.sellingPrice
+                    val updatedThreshold = maxOf(product.lowStockThreshold, line.lowStockThreshold)
+                    if (updatedSelling != product.sellingPrice || updatedThreshold != product.lowStockThreshold) {
+                        product = product.copy(sellingPrice = updatedSelling, lowStockThreshold = updatedThreshold)
+                        db.productDao().update(product)
+                    }
+                }
+
+                val cleanImeis = line.imeis.map { it.trim() }.filter { it.isNotEmpty() }
+                val receiveQty = if (product.isSmartphone) cleanImeis.size else line.qty.coerceAtLeast(0)
+
+                if (receiveQty > 0) {
+                    val effectiveCost = (line.unitCost ?: product.costPrice ?: 0.0).coerceAtLeast(0.0)
+                    if (product.isSmartphone) {
+                        for (im in cleanImeis) {
+                            if (!Formatters.isValidImeiFormat(im)) {
+                                throw IllegalArgumentException("Invalid IMEI checksum: $im")
+                            }
+                            if (!batchImeisSeen.add(im)) {
+                                throw IllegalArgumentException("Duplicate IMEI in Excel import: $im")
+                            }
+                            if (db.imeiUnitDao().getByImei(im) != null) {
+                                throw IllegalArgumentException("IMEI already exists in stock: $im")
+                            }
+                        }
+                    } else if (cleanImeis.isNotEmpty()) {
+                        throw IllegalArgumentException("${product.name}: button phone cannot have IMEIs")
+                    }
+
+                    nextOrder += 1L
+                    val receiptId = UUID.randomUUID().toString()
+                    val recSupplier = line.supplier?.trim()?.ifBlank { null } ?: cleanDefaultSupplier
+                    val recRef = line.purchaseReference?.trim()?.ifBlank { null } ?: cleanDefaultRef
+                    val recDate = line.receivedOn?.trim()?.ifBlank { null } ?: cleanDefaultDate
+                    val recMillis = Formatters.parseLocalDateStartMillis(recDate) ?: now
+
+                    db.stockReceiptDao().insert(
+                        StockReceiptEntity(
+                            id = receiptId,
+                            receiptOrder = nextOrder,
+                            productId = product.id,
+                            supplier = recSupplier,
+                            purchaseReference = recRef,
+                            batchReference = "EXCEL_IMPORT",
+                            quantityReceived = receiveQty,
+                            quantityRemaining = receiveQty,
+                            unitCost = effectiveCost,
+                            receivedOn = recDate,
+                            note = "Excel Bulk Import",
+                            createdBy = actor.id,
+                            createdAt = now + idx
+                        )
+                    )
+                    receiptsCreated++
+
+                    if (product.isSmartphone) {
+                        val units = cleanImeis.map { im ->
+                            ImeiUnitEntity(
+                                id = UUID.randomUUID().toString(),
+                                imei = im,
+                                productId = product.id,
+                                receiptId = receiptId,
+                                status = "in_stock",
+                                salesmanId = null,
+                                retailerId = null,
+                                createdAt = recMillis
+                            )
+                        }
+                        db.imeiUnitDao().insertAll(units)
+                        db.productDao().update(product.copy(costPrice = effectiveCost))
+                        imeisAdded += units.size
+                    } else {
+                        val updated = product.copy(
+                            stockQty = product.stockQty + receiveQty,
+                            costPrice = effectiveCost
+                        )
+                        db.productDao().update(updated)
+                        existingByKey[key] = updated
+                        buttonQtyAdded += receiveQty
+                    }
+                }
+            }
+
+            db.auditAndExportDao().insertAudit(
+                BusinessAuditEntity(
+                    id = UUID.randomUUID().toString(),
+                    actor = actor.id,
+                    action = "product_excel_bulk_import",
+                    entity = "products",
+                    entityId = UUID.randomUUID().toString(),
+                    reason = "Excel import: $createdProducts new products, $receiptsCreated receipts, $imeisAdded IMEIs, $buttonQtyAdded non-IMEI qty",
+                    beforeData = null,
+                    afterData = JSONObject()
+                        .put("created_products", createdProducts)
+                        .put("receipts", receiptsCreated)
+                        .put("imeis", imeisAdded)
+                        .put("button_qty", buttonQtyAdded)
+                        .toString(),
+                    createdAt = now
+                )
+            )
+        }
+
+        syncEngine.scheduleDebouncedPush()
+        return BulkProductImportSummary(
+            createdProducts = createdProducts,
+            stockReceiptsCreated = receiptsCreated,
+            imeisAdded = imeisAdded,
+            buttonQtyAdded = buttonQtyAdded
+        )
     }
 
     suspend fun updateLowStockThreshold(actorId: String, productId: String, threshold: Int) {
@@ -1415,7 +1602,9 @@ class FirozaRepository(
         creditLimit: Double = 0.0,
         defaultDiscountPercent: Double = 0.0,
         paymentDueDays: Int = 30,
-        extraAssignments: List<RetailerAssignmentInput> = emptyList()
+        extraAssignments: List<RetailerAssignmentInput> = emptyList(),
+        openingBalance: Double = 0.0,
+        openingDate: String? = null
     ) {
         val actor = requireActiveUser(actorId)
         val actorIsManager = isManager(actor)
@@ -1425,6 +1614,7 @@ class FirozaRepository(
         val cleanName = name.trim()
         if (cleanName.isEmpty()) throw IllegalArgumentException("Retailer name is required")
         if (creditLimit < 0.0) throw IllegalArgumentException("Credit limit cannot be negative")
+        if (openingBalance < 0.0) throw IllegalArgumentException("Opening balance cannot be negative")
         if (defaultDiscountPercent < 0.0 || defaultDiscountPercent > 100.0) {
             throw IllegalArgumentException("Discount percent must be between 0 and 100")
         }
@@ -1475,8 +1665,161 @@ class FirozaRepository(
             if (assignEntities.isNotEmpty()) {
                 db.retailerAssignmentDao().insertAll(assignEntities)
             }
+
+            if (openingBalance > 0.0) {
+                val openingMillis = resolveOpeningBalanceTimestamp(openingDate, now)
+                db.saleDao().insert(
+                    SaleEntity(
+                        id = UUID.randomUUID().toString(),
+                        salesmanId = targetSalesman,
+                        retailerId = retailerId,
+                        subtotal = openingBalance,
+                        discount = 0.0,
+                        deliveryCharge = 0.0,
+                        total = openingBalance,
+                        paid = 0.0,
+                        createdAt = openingMillis
+                    )
+                )
+            }
         }
         syncEngine.scheduleDebouncedPush()
+    }
+
+    private fun resolveOpeningBalanceTimestamp(openingDate: String?, fallbackNow: Long): Long {
+        if (!openingDate.isNullOrBlank()) {
+            Formatters.parseLocalDateStartMillis(openingDate)?.let { return it }
+        }
+        // Default opening balance date to start of yesterday in Dhaka time so it counts in dues/ledger without inflating Today's Sales
+        return runCatching {
+            LocalDate.now(Formatters.DHAKA_ZONE)
+                .minusDays(1)
+                .atStartOfDay(Formatters.DHAKA_ZONE)
+                .toInstant()
+                .toEpochMilli()
+        }.getOrElse { fallbackNow - 86_400_000L }
+    }
+
+    suspend fun importRetailersBatch(
+        actorId: String,
+        lines: List<BulkRetailerImportLine>,
+        defaultOpeningDate: String?
+    ): BulkRetailerImportSummary {
+        val actor = requireActiveUser(actorId)
+        val actorIsManager = isManager(actor)
+        if (!actorIsManager && !actor.permRetailerManage) {
+            throw IllegalStateException("Retailer management permission denied")
+        }
+        val validLines = lines.filter { it.isValid }
+        if (validLines.isEmpty()) {
+            throw IllegalArgumentException("No valid new retailers to import")
+        }
+
+        var createdRetailers = 0
+        var openingEntries = 0
+        var openingTotal = 0.0
+        var skipped = lines.count { it.isDuplicate }
+
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            val existingKeys = db.retailerDao().getAll().map { r ->
+                val cleanName = r.name.trim().lowercase().replace(Regex("\\s+"), " ")
+                val cleanPhone = r.phone?.filter { it.isDigit() }?.takeLast(10).orEmpty()
+                "$cleanName|$cleanPhone"
+            }.toMutableSet()
+
+            validLines.forEachIndexed { idx, line ->
+                val cleanName = line.name.trim()
+                val cleanPhone = line.phone?.trim()?.ifBlank { null }
+                val key = "${cleanName.lowercase().replace(Regex("\\s+"), " ")}|${cleanPhone?.filter { it.isDigit() }?.takeLast(10).orEmpty()}"
+                if (!existingKeys.add(key)) {
+                    skipped++
+                    return@forEachIndexed
+                }
+
+                val targetSr = if (actorIsManager && line.salesmanId.isNotBlank()) line.salesmanId else actor.id
+                val effectiveLimit = if (actorIsManager) line.creditLimit.coerceAtLeast(0.0) else 0.0
+                val effectiveDisc = if (actorIsManager) line.discountPercent.coerceIn(0.0, 100.0) else 0.0
+                val effectiveDays = if (actorIsManager) (if (line.paymentDueDays <= 0) 30 else line.paymentDueDays.coerceIn(1, 365)) else 30
+
+                val retailerId = UUID.randomUUID().toString()
+                db.retailerDao().insert(
+                    RetailerEntity(
+                        id = retailerId,
+                        name = cleanName,
+                        phone = cleanPhone,
+                        address = line.address?.trim()?.ifBlank { null },
+                        salesmanId = targetSr,
+                        creditLimit = effectiveLimit,
+                        defaultDiscountPercent = effectiveDisc,
+                        paymentDueDays = effectiveDays,
+                        createdAt = now + idx
+                    )
+                )
+                db.retailerAssignmentDao().insertAll(
+                    listOf(
+                        RetailerSalesmanAssignmentEntity(
+                            id = "${retailerId}_$targetSr",
+                            retailerId = retailerId,
+                            salesmanId = targetSr,
+                            brandScope = "",
+                            creditLimit = effectiveLimit,
+                            discountPercent = effectiveDisc,
+                            paymentDueDays = effectiveDays,
+                            active = true,
+                            assignedBy = actor.id,
+                            createdAt = now + idx
+                        )
+                    )
+                )
+                createdRetailers++
+
+                if (line.openingBalance > 0.0) {
+                    val openingMillis = resolveOpeningBalanceTimestamp(line.openingDate ?: defaultOpeningDate, now + idx)
+                    db.saleDao().insert(
+                        SaleEntity(
+                            id = UUID.randomUUID().toString(),
+                            salesmanId = targetSr,
+                            retailerId = retailerId,
+                            subtotal = line.openingBalance,
+                            discount = 0.0,
+                            deliveryCharge = 0.0,
+                            total = line.openingBalance,
+                            paid = 0.0,
+                            createdAt = openingMillis + idx
+                        )
+                    )
+                    openingEntries++
+                    openingTotal += line.openingBalance
+                }
+            }
+
+            db.auditAndExportDao().insertAudit(
+                BusinessAuditEntity(
+                    id = UUID.randomUUID().toString(),
+                    actor = actor.id,
+                    action = "retailer_excel_bulk_import",
+                    entity = "retailers",
+                    entityId = UUID.randomUUID().toString(),
+                    reason = "Excel import: $createdRetailers retailers, $openingEntries opening balances (total $openingTotal)",
+                    beforeData = null,
+                    afterData = JSONObject()
+                        .put("created_retailers", createdRetailers)
+                        .put("opening_entries", openingEntries)
+                        .put("opening_total", openingTotal)
+                        .toString(),
+                    createdAt = now
+                )
+            )
+        }
+
+        syncEngine.scheduleDebouncedPush()
+        return BulkRetailerImportSummary(
+            createdRetailers = createdRetailers,
+            openingEntriesCreated = openingEntries,
+            totalOpeningBalance = openingTotal,
+            skippedDuplicates = skipped
+        )
     }
 
     suspend fun setRetailerAssignments(

@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,6 +90,9 @@ fun SupabaseSyncMonitorCard(
     FirozaSectionCard(
         title = str(StrKey.syncMonitorTitle),
         modifier = modifier,
+        collapsible = true,
+        initialExpanded = true,
+        toggleTestTag = "dashboard_sync_monitor_toggle",
         headerAction = {
             val pillColor = when {
                 !status.configured -> semantic.warning
@@ -120,12 +125,12 @@ fun SupabaseSyncMonitorCard(
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column {
                     Text(
                         text = "${str(StrKey.syncQueueLabel)}: ${status.pendingCount}",
                         style = MaterialTheme.typography.titleSmall,
@@ -141,13 +146,13 @@ fun SupabaseSyncMonitorCard(
                     )
                 }
                 if (status.remoteTablesReady == true) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = semantic.success, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(str(StrKey.tablesReady), style = MaterialTheme.typography.labelSmall, color = semantic.success)
                     }
                 } else if (status.remoteTablesReady == false) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                         Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(str(StrKey.tablesMissing), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
@@ -179,7 +184,7 @@ fun SupabaseSyncMonitorCard(
                     onClick = onSyncNow,
                     enabled = !busy && status.configured,
                     shape = FirozaButtonShape,
-                    modifier = Modifier.testTag("dashboard_sync_now_btn")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("dashboard_sync_now_btn")
                 ) {
                     Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -190,7 +195,7 @@ fun SupabaseSyncMonitorCard(
                     onClick = onVerifyTables,
                     enabled = !busy,
                     shape = FirozaButtonShape,
-                    modifier = Modifier.testTag("dashboard_verify_tables_btn")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("dashboard_verify_tables_btn")
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -200,7 +205,7 @@ fun SupabaseSyncMonitorCard(
                 OutlinedButton(
                     onClick = onOpenSyncSettings,
                     shape = FirozaButtonShape,
-                    modifier = Modifier.testTag("dashboard_open_sync_settings_btn")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("dashboard_open_sync_settings_btn")
                 ) {
                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -252,7 +257,10 @@ fun SrBrandSalesAnalyticsCard(
 
     FirozaSectionCard(
         title = str(StrKey.srBrandAnalyticsTitle),
-        modifier = modifier
+        modifier = modifier,
+        collapsible = true,
+        initialExpanded = true,
+        toggleTestTag = "dashboard_sr_analytics_toggle"
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -266,7 +274,7 @@ fun SrBrandSalesAnalyticsCard(
                         containerColor = if (activeTab == 0) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         contentColor = if (activeTab == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                     ),
-                    modifier = Modifier.weight(1f).testTag("analytics_mode_brand_btn")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("analytics_mode_brand_btn")
                 ) {
                     Text(str(StrKey.brandMixTab))
                 }
@@ -277,33 +285,20 @@ fun SrBrandSalesAnalyticsCard(
                         containerColor = if (activeTab == 1) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         contentColor = if (activeTab == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                     ),
-                    modifier = Modifier.weight(1f).testTag("analytics_mode_collection_btn")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("analytics_mode_collection_btn")
                 ) {
                     Text(str(StrKey.collectionsTab))
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(str(StrKey.sales), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Formatters.money(totalSalesAll), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Column {
-                    Text(str(StrKey.totalCollected), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Formatters.money(totalCollectedAll), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = semantic.success)
-                }
-                Column {
-                    Text(str(StrKey.collectionRateLabel), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${Formatters.percent(globalCollectionRate)}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Column {
-                    Text(str(StrKey.unitsSoldLabel), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("$totalUnitsAll", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                }
-            }
+            ResponsiveSummaryMetricsRow(
+                metrics = listOf(
+                    Triple(str(StrKey.sales), Formatters.money(totalSalesAll), MaterialTheme.colorScheme.onSurface),
+                    Triple(str(StrKey.totalCollected), Formatters.money(totalCollectedAll), semantic.success),
+                    Triple(str(StrKey.collectionRateLabel), "${Formatters.percent(globalCollectionRate)}%", MaterialTheme.colorScheme.onSurface),
+                    Triple(str(StrKey.unitsSoldLabel), "$totalUnitsAll", MaterialTheme.colorScheme.primary)
+                )
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
@@ -349,7 +344,7 @@ fun SrBrandSalesAnalyticsCard(
                 val tertiaryColor = MaterialTheme.colorScheme.tertiary
                 val primaryColor = chartColors.firstOrNull() ?: MaterialTheme.colorScheme.primary
 
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(chartHeight)
@@ -357,66 +352,78 @@ fun SrBrandSalesAnalyticsCard(
                         .surfaceColorOrTint(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(12.dp)
                 ) {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        val w = size.width
-                        val h = size.height
-                        val padBottom = 28f
-                        val padLeft = 12f
-                        val graphH = h - padBottom
+                    val canvasWidth = maxOf(maxWidth, (rows.size * 62).dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(chartHeight - 24.dp)
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .width(canvasWidth)
+                                .height(chartHeight - 24.dp)
+                        ) {
+                            val w = size.width
+                            val h = size.height
+                            val padBottom = 28f
+                            val padLeft = 12f
+                            val graphH = h - padBottom
 
-                        for (i in 0..3) {
-                            val y = graphH * (i / 3f)
-                            drawLine(
-                                color = lineColor.copy(alpha = 0.4f),
-                                start = Offset(padLeft, y),
-                                end = Offset(w - padLeft, y),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                            )
-                        }
+                            for (i in 0..3) {
+                                val y = graphH * (i / 3f)
+                                drawLine(
+                                    color = lineColor.copy(alpha = 0.4f),
+                                    start = Offset(padLeft, y),
+                                    end = Offset(w - padLeft, y),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                                )
+                            }
 
-                        if (rows.isNotEmpty()) {
-                            val colWidth = (w - (padLeft * 2)) / rows.size.toFloat()
-                            val barW = (colWidth * 0.65f).coerceIn(12f, 48f)
+                            if (rows.isNotEmpty()) {
+                                val colWidth = (w - (padLeft * 2)) / rows.size.toFloat()
+                                val barW = (colWidth * 0.65f).coerceIn(14f, 52f)
 
-                            rows.forEachIndexed { index, sr ->
-                                val x = padLeft + (index * colWidth) + (colWidth - barW) / 2f
-                                if (activeTab == 0) {
-                                    var currentY = graphH
-                                    allBrands.forEachIndexed { bIdx, brand ->
-                                        val amt = sr.brandSales[brand] ?: 0.0
-                                        if (amt > 0.0) {
-                                            val barH = (amt / maxVal).toFloat() * graphH
-                                            val topY = (currentY - barH).coerceAtLeast(0f)
-                                            val color = chartColors[bIdx % chartColors.size]
-                                            drawRect(
-                                                color = color,
-                                                topLeft = Offset(x, topY),
-                                                size = Size(barW, currentY - topY)
-                                            )
-                                            currentY = topY
+                                rows.forEachIndexed { index, sr ->
+                                    val x = padLeft + (index * colWidth) + (colWidth - barW) / 2f
+                                    if (activeTab == 0) {
+                                        var currentY = graphH
+                                        allBrands.forEachIndexed { bIdx, brand ->
+                                            val amt = sr.brandSales[brand] ?: 0.0
+                                            if (amt > 0.0) {
+                                                val barH = (amt / maxVal).toFloat() * graphH
+                                                val topY = (currentY - barH).coerceAtLeast(0f)
+                                                val color = chartColors[bIdx % chartColors.size]
+                                                drawRect(
+                                                    color = color,
+                                                    topLeft = Offset(x, topY),
+                                                    size = Size(barW, currentY - topY)
+                                                )
+                                                currentY = topY
+                                            }
                                         }
-                                    }
-                                } else {
-                                    val subBarW = (barW / 3f).coerceIn(4f, 16f)
-                                    val salesH = (sr.totalSales / maxVal).toFloat() * graphH
-                                    val collH = (sr.totalCollected / maxVal).toFloat() * graphH
-                                    val depH = (sr.deposited / maxVal).toFloat() * graphH
+                                    } else {
+                                        val subBarW = (barW / 3f).coerceIn(5f, 18f)
+                                        val salesH = (sr.totalSales / maxVal).toFloat() * graphH
+                                        val collH = (sr.totalCollected / maxVal).toFloat() * graphH
+                                        val depH = (sr.deposited / maxVal).toFloat() * graphH
 
-                                    drawRect(
-                                        color = primaryColor,
-                                        topLeft = Offset(x, graphH - salesH),
-                                        size = Size(subBarW, salesH)
-                                    )
-                                    drawRect(
-                                        color = successColor,
-                                        topLeft = Offset(x + subBarW + 2f, graphH - collH),
-                                        size = Size(subBarW, collH)
-                                    )
-                                    drawRect(
-                                        color = tertiaryColor,
-                                        topLeft = Offset(x + (subBarW * 2) + 4f, graphH - depH),
-                                        size = Size(subBarW, depH)
-                                    )
+                                        drawRect(
+                                            color = primaryColor,
+                                            topLeft = Offset(x, graphH - salesH),
+                                            size = Size(subBarW, salesH)
+                                        )
+                                        drawRect(
+                                            color = successColor,
+                                            topLeft = Offset(x + subBarW + 2f, graphH - collH),
+                                            size = Size(subBarW, collH)
+                                        )
+                                        drawRect(
+                                            color = tertiaryColor,
+                                            topLeft = Offset(x + (subBarW * 2) + 4f, graphH - depH),
+                                            size = Size(subBarW, depH)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -463,13 +470,14 @@ fun SrBrandSalesAnalyticsCard(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "${activeSr.salesmanName} — ${str(StrKey.srBrandAnalyticsTitle)}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 StatusPill(
                                     text = "${activeSr.totalUnitsSold} ${str(StrKey.unitsSoldLabel)}",
@@ -478,31 +486,18 @@ fun SrBrandSalesAnalyticsCard(
                                 )
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(str(StrKey.sales), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(Formatters.money(activeSr.totalSales), fontWeight = FontWeight.SemiBold)
-                                }
-                                Column {
-                                    Text(str(StrKey.totalCollected), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(Formatters.money(activeSr.totalCollected), fontWeight = FontWeight.SemiBold, color = semantic.success)
-                                }
-                                Column {
-                                    Text(str(StrKey.deposited), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(Formatters.money(activeSr.deposited), fontWeight = FontWeight.SemiBold)
-                                }
-                                Column {
-                                    Text(str(StrKey.cashInHand), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
+                            ResponsiveSummaryMetricsRow(
+                                metrics = listOf(
+                                    Triple(str(StrKey.sales), Formatters.money(activeSr.totalSales), MaterialTheme.colorScheme.onSurface),
+                                    Triple(str(StrKey.totalCollected), Formatters.money(activeSr.totalCollected), semantic.success),
+                                    Triple(str(StrKey.deposited), Formatters.money(activeSr.deposited), MaterialTheme.colorScheme.onSurface),
+                                    Triple(
+                                        str(StrKey.cashInHand),
                                         Formatters.money(activeSr.cashInHand),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (activeSr.cashInHand > 0.01) semantic.warning else semantic.success
+                                        if (activeSr.cashInHand > 0.01) semantic.warning else semantic.success
                                     )
-                                }
-                            }
+                                )
+                            )
 
                             if (activeSr.brandSales.isNotEmpty()) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -529,6 +524,46 @@ fun SrBrandSalesAnalyticsCard(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResponsiveSummaryMetricsRow(
+    metrics: List<Triple<String, String, Color>>,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val cols = if (maxWidth >= 560.dp) 4 else 2
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            metrics.chunked(cols).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { (label, value, color) ->
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = color
+                            )
+                        }
+                    }
+                    repeat(cols - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }

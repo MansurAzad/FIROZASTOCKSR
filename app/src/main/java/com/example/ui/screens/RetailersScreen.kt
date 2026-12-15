@@ -72,12 +72,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.AssignmentInd
 import androidx.compose.material.icons.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UploadFile
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.RetailerApprovalRequestEntity
 import com.example.data.local.RetailerPaymentEntity
 import com.example.data.local.RetailerSalesmanAssignmentEntity
 import com.example.data.local.SalesReturnEntity
 import com.example.data.local.UserEntity
+import com.example.domain.BulkRetailerImportLine
 import com.example.domain.BusinessInfo
 import com.example.domain.CurrentUser
 import com.example.domain.GroupedDueSummaryRow
@@ -149,7 +151,9 @@ fun RetailersScreen(
     onSaveAssignments: (retailerId: String, primarySalesmanId: String, assignments: List<RetailerAssignmentInput>, reason: String) -> Unit = { _, _, _, _ -> },
     onSubmitTermsChange: (retailerId: String, creditLimit: Double, discountPercent: Double, paymentDueDays: Int, reason: String) -> Unit = { _, _, _, _, _ -> },
     onReviewTermsChange: (requestId: String, approve: Boolean, reviewNote: String?) -> Unit = { _, _, _ -> },
-    onRecordSalesReturn: (saleId: String, productId: String, imei: String?, qty: Int, refundAmount: Double, resolution: String, replacementImei: String?, note: String?) -> Unit = { _, _, _, _, _, _, _, _ -> }
+    onRecordSalesReturn: (saleId: String, productId: String, imei: String?, qty: Int, refundAmount: Double, resolution: String, replacementImei: String?, note: String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onAddRetailerWithTermsAndOpening: ((name: String, phone: String?, address: String?, salesmanId: String, creditLimit: Double, discountPercent: Double, paymentDueDays: Int, extraAssignments: List<RetailerAssignmentInput>, openingBalance: Double) -> Unit)? = null,
+    onBulkImportRetailersExcel: (lines: List<BulkRetailerImportLine>, defaultOpeningDate: String?, onDone: () -> Unit) -> Unit = { _, _, onDone -> onDone() }
 ) {
     val context = LocalContext.current
     val lang = LocalAppLang.current
@@ -173,6 +177,8 @@ fun RetailersScreen(
     var newCreditLimit by remember { mutableStateOf("") }
     var newDiscountPct by remember { mutableStateOf("") }
     var newDueDays by remember { mutableStateOf("30") }
+    var newOpeningBalance by remember { mutableStateOf("") }
+    var showExcelImportDialog by remember { mutableStateOf(false) }
     var newSalesmanId by remember(salesmen, user) {
         mutableStateOf(if (user.isAdmin) (salesmen.firstOrNull()?.id ?: user.id) else user.id)
     }
@@ -344,7 +350,23 @@ fun RetailersScreen(
         item(key = "add_retailer_card") {
             Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
                 if (user.isAdmin || user.permissions.retailerManage) {
-                    FirozaSectionCard(title = "${str(StrKey.add)} ${str(StrKey.retailers)}") {
+                    FirozaSectionCard(
+                        title = "${str(StrKey.add)} ${str(StrKey.retailers)}",
+                        collapsible = true,
+                        initialExpanded = true,
+                        toggleTestTag = "retailer_add_section_toggle",
+                        headerAction = {
+                            OutlinedButton(
+                                onClick = { showExcelImportDialog = true },
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("retailer_import_excel_btn")
+                            ) {
+                                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.bulkExcelImport), maxLines = 1)
+                            }
+                        }
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = newName,
@@ -443,12 +465,35 @@ fun RetailersScreen(
                                     }
                                 )
                             }
+                            OutlinedTextField(
+                                value = newOpeningBalance,
+                                onValueChange = { newOpeningBalance = it },
+                                label = { Text(str(StrKey.openingBalance)) },
+                                singleLine = true,
+                                shape = FirozaFieldShape,
+                                colors = firozaFieldColors(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth().testTag("retailer_opening_balance_input")
+                            )
                             Button(
                                 onClick = {
                                     val limitVal = newCreditLimit.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                                     val discVal = newDiscountPct.trim().toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
                                     val dueDaysVal = newDueDays.trim().toIntOrNull()?.coerceIn(1, 365) ?: 30
-                                    if (onAddRetailerWithTerms != null) {
+                                    val openingVal = newOpeningBalance.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                                    if (onAddRetailerWithTermsAndOpening != null) {
+                                        onAddRetailerWithTermsAndOpening(
+                                            newName,
+                                            newPhone.ifBlank { null },
+                                            newAddress.ifBlank { null },
+                                            newSalesmanId,
+                                            limitVal,
+                                            discVal,
+                                            dueDaysVal,
+                                            emptyList(),
+                                            openingVal
+                                        )
+                                    } else if (onAddRetailerWithTerms != null) {
                                         onAddRetailerWithTerms(
                                             newName,
                                             newPhone.ifBlank { null },
@@ -468,6 +513,7 @@ fun RetailersScreen(
                                     newCreditLimit = ""
                                     newDiscountPct = ""
                                     newDueDays = "30"
+                                    newOpeningBalance = ""
                                 },
                                 enabled = !busy && newName.isNotBlank(),
                                 shape = FirozaButtonShape,
@@ -1393,6 +1439,23 @@ fun RetailersScreen(
                 onManageRecord("sales", s.id, "delete", null, reason)
                 deleteSale = null
             }
+        )
+    }
+
+    if (showExcelImportDialog) {
+        com.example.ui.components.RetailerExcelImportDialog(
+            existingRetailers = retailers,
+            users = users,
+            currentUserId = user.id,
+            canSelectAnySalesman = user.canApproveRetailerTerms,
+            busy = busy,
+            onDismiss = { showExcelImportDialog = false },
+            onConfirmImport = { lines, defDate ->
+                onBulkImportRetailersExcel(lines, defDate) {
+                    showExcelImportDialog = false
+                }
+            },
+            onShowToast = onShowToast
         )
     }
 }

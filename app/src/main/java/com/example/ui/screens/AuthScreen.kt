@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -82,77 +83,89 @@ fun AuthScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val invalidMsg = str(StrKey.invalidCredentials)
+    val scrollState = rememberScrollState()
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            // Fixed against IME resize so keyboard open/close doesn't jump the header
+            val topAnchorPad = ((maxHeight - 590.dp) * 0.28f).coerceIn(8.dp, 56.dp)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.TopCenter
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    OutlinedButton(
-                        onClick = { onToggleLang(if (lang == AppLang.BN) AppLang.EN else AppLang.BN) },
-                        shape = FirozaButtonShape,
-                        modifier = Modifier.heightIn(min = 44.dp).testTag("auth_lang_toggle")
-                    ) {
-                        Icon(Icons.Default.Language, contentDescription = str(StrKey.language), modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(if (lang == AppLang.BN) "English" else "বাংলা")
-                    }
-                }
-
-                Image(
-                    painter = painterResource(R.drawable.firoza_logo),
-                    contentDescription = businessInfo.name,
+                Column(
                     modifier = Modifier
-                        .size(88.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                )
-
-                Text(
-                    text = businessInfo.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "${businessInfo.address} • ${businessInfo.phone}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = str(StrKey.appName),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center
-                )
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = FirozaCardShape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        .widthIn(max = 440.dp)
+                        .fillMaxWidth()
+                        .padding(top = topAnchorPad),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
                     ) {
+                        OutlinedButton(
+                            onClick = { onToggleLang(if (lang == AppLang.BN) AppLang.EN else AppLang.BN) },
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("auth_lang_toggle")
+                        ) {
+                            Icon(Icons.Default.Language, contentDescription = str(StrKey.language), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text(if (lang == AppLang.BN) "English" else "বাংলা")
+                        }
+                    }
+
+                    Image(
+                        painter = painterResource(R.drawable.firoza_logo),
+                        contentDescription = businessInfo.name,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                    )
+
+                    Text(
+                        text = businessInfo.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${businessInfo.address} • ${businessInfo.phone} • ${str(StrKey.appName)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(Modifier.height(2.dp))
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = FirozaCardShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                         if (forgotMode) {
                             Text(
                                 text = str(StrKey.resetPassword),
@@ -280,7 +293,7 @@ fun AuthScreen(
                             TextButton(
                                 onClick = { forgotMode = true },
                                 shape = FirozaButtonShape,
-                                modifier = Modifier.align(Alignment.End)
+                                modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)
                             ) {
                                 Text(str(StrKey.forgotPassword))
                             }
@@ -290,4 +303,5 @@ fun AuthScreen(
             }
         }
     }
+}
 }

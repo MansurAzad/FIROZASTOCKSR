@@ -1,9 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +29,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -41,15 +50,18 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -87,6 +99,7 @@ fun ProductAddComposer(
     // 0 = Smartphone with Variants, 1 = Button Phone multi-model list
     var tabIndex by remember { mutableIntStateOf(0) }
     var nextRowId by remember { mutableIntStateOf(100) }
+    val expandedRowMap = remember { mutableStateMapOf<Int, Boolean>() }
 
     val brandOptions = remember(existingProducts) {
         CatalogPresets.extractAllBrands(existingProducts)
@@ -177,7 +190,26 @@ fun ProductAddComposer(
     }
     val totalReadyCount = queuedDrafts.size + activeValidCount
 
-    FirozaSectionCard(title = "${str(StrKey.add)} ${str(StrKey.products)}") {
+    FirozaSectionCard(
+        title = "${str(StrKey.add)} ${str(StrKey.products)}",
+        subtitle = if (totalReadyCount > 0) {
+            "${str(StrKey.pendingBatchQueue)}: $totalReadyCount"
+        } else {
+            "${str(StrKey.smartphoneWithVariants)} / ${str(StrKey.buttonPhoneList)}"
+        },
+        headerAction = if (totalReadyCount > 0) {
+            {
+                StatusPill(
+                    text = "$totalReadyCount",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        } else null,
+        collapsible = true,
+        initialExpanded = existingProducts.isEmpty(),
+        toggleTestTag = "products_add_section_toggle"
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -276,6 +308,7 @@ fun ProductAddComposer(
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     smartVariants.forEachIndexed { idx, row ->
+                        val rowExpanded = expandedRowMap[row.id] ?: true
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -285,10 +318,14 @@ fun ProductAddComposer(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { expandedRowMap[row.id] = !rowExpanded }
+                                        .minimumInteractiveComponentSize(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -316,7 +353,7 @@ fun ProductAddComposer(
                                                     )
                                                 )
                                             },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.ContentCopy,
@@ -327,7 +364,7 @@ fun ProductAddComposer(
                                         if (smartVariants.size > 1) {
                                             IconButton(
                                                 onClick = { smartVariants.removeAt(idx) },
-                                                modifier = Modifier.size(36.dp)
+                                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.Close,
@@ -337,55 +374,74 @@ fun ProductAddComposer(
                                                 )
                                             }
                                         }
+                                        IconButton(
+                                            onClick = { expandedRowMap[row.id] = !rowExpanded },
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
+                                                .testTag("smart_variant_toggle_$idx")
+                                        ) {
+                                            Icon(
+                                                if (rowExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                contentDescription = if (rowExpanded) "Collapse" else "Expand",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 }
 
-                                FirozaResponsivePair(
-                                    minTwoColumnWidth = 310.dp,
-                                    first = { mod ->
-                                        FirozaComboDropdown(
-                                            value = row.ramRom,
-                                            onValueChange = { next ->
-                                                smartVariants[idx] = row.copy(ramRom = next)
+                                AnimatedVisibility(
+                                    visible = rowExpanded,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        FirozaResponsivePair(
+                                            minTwoColumnWidth = 280.dp,
+                                            first = { mod ->
+                                                FirozaComboDropdown(
+                                                    value = row.ramRom,
+                                                    onValueChange = { next ->
+                                                        smartVariants[idx] = row.copy(ramRom = next)
+                                                    },
+                                                    label = str(StrKey.ramStorage),
+                                                    options = CatalogPresets.RAM_ROM_OPTIONS,
+                                                    leadingIcon = Icons.Default.Memory,
+                                                    modifier = mod.testTag(if (idx == 0) "product_model_input" else "product_variant_ram_$idx")
+                                                )
                                             },
-                                            label = str(StrKey.ramStorage),
-                                            options = CatalogPresets.RAM_ROM_OPTIONS,
-                                            leadingIcon = Icons.Default.Memory,
-                                            modifier = mod.testTag(if (idx == 0) "product_model_input" else "product_variant_ram_$idx")
+                                            second = { mod ->
+                                                ColorVariationDropdown(
+                                                    value = row.color,
+                                                    onValueChange = { next ->
+                                                        smartVariants[idx] = row.copy(color = next)
+                                                    },
+                                                    modifier = mod.testTag(if (idx == 0) "product_color_input" else "product_variant_color_$idx")
+                                                )
+                                            }
                                         )
-                                    },
-                                    second = { mod ->
-                                        ColorVariationDropdown(
-                                            value = row.color,
+
+                                        OutlinedTextField(
+                                            value = row.price,
                                             onValueChange = { next ->
-                                                smartVariants[idx] = row.copy(color = next)
+                                                smartVariants[idx] = row.copy(price = next)
                                             },
-                                            modifier = mod.testTag(if (idx == 0) "product_color_input" else "product_variant_color_$idx")
+                                            label = { Text(str(StrKey.sellingPrice)) },
+                                            singleLine = true,
+                                            shape = FirozaFieldShape,
+                                            colors = firozaFieldColors(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag(if (idx == 0) "product_price_input" else "product_variant_price_$idx")
                                         )
                                     }
-                                )
-
-                                OutlinedTextField(
-                                    value = row.price,
-                                    onValueChange = { next ->
-                                        smartVariants[idx] = row.copy(price = next)
-                                    },
-                                    label = { Text(str(StrKey.sellingPrice)) },
-                                    singleLine = true,
-                                    shape = FirozaFieldShape,
-                                    colors = firozaFieldColors(),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag(if (idx == 0) "product_price_input" else "product_variant_price_$idx")
-                                )
+                                }
                             }
                         }
                     }
                 }
 
                 FirozaResponsivePair(
-                    minTwoColumnWidth = 300.dp,
+                    minTwoColumnWidth = 280.dp,
                     first = { mod ->
                         OutlinedButton(
                             onClick = {
@@ -399,7 +455,7 @@ fun ProductAddComposer(
                                 )
                             },
                             shape = FirozaButtonShape,
-                            modifier = mod.height(48.dp).testTag("add_variant_row_btn")
+                            modifier = mod.heightIn(min = 48.dp).testTag("add_variant_row_btn")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -419,7 +475,7 @@ fun ProductAddComposer(
                             },
                             enabled = activeValidCount > 0,
                             shape = FirozaButtonShape,
-                            modifier = mod.height(48.dp).testTag("queue_smart_variants_btn")
+                            modifier = mod.heightIn(min = 48.dp).testTag("queue_smart_variants_btn")
                         ) {
                             Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -430,6 +486,7 @@ fun ProductAddComposer(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     buttonRows.forEachIndexed { idx, row ->
+                        val rowExpanded = expandedRowMap[row.id] ?: true
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -439,10 +496,14 @@ fun ProductAddComposer(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { expandedRowMap[row.id] = !rowExpanded }
+                                        .minimumInteractiveComponentSize(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -471,7 +532,7 @@ fun ProductAddComposer(
                                                     )
                                                 )
                                             },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.ContentCopy,
@@ -482,7 +543,7 @@ fun ProductAddComposer(
                                         if (buttonRows.size > 1) {
                                             IconButton(
                                                 onClick = { buttonRows.removeAt(idx) },
-                                                modifier = Modifier.size(36.dp)
+                                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.Close,
@@ -492,68 +553,87 @@ fun ProductAddComposer(
                                                 )
                                             }
                                         }
+                                        IconButton(
+                                            onClick = { expandedRowMap[row.id] = !rowExpanded },
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
+                                                .testTag("button_variant_toggle_$idx")
+                                        ) {
+                                            Icon(
+                                                if (rowExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                contentDescription = if (rowExpanded) "Collapse" else "Expand",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 }
 
-                                FirozaResponsivePair(
-                                    minTwoColumnWidth = 310.dp,
-                                    firstWeight = 0.95f,
-                                    secondWeight = 1.05f,
-                                    first = { mod ->
-                                        FirozaComboDropdown(
-                                            value = row.brand,
-                                            onValueChange = { buttonRows[idx] = row.copy(brand = it) },
-                                            label = str(StrKey.brand),
-                                            options = brandOptions,
-                                            modifier = mod.testTag("button_row_brand_$idx")
+                                AnimatedVisibility(
+                                    visible = rowExpanded,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        FirozaResponsivePair(
+                                            minTwoColumnWidth = 280.dp,
+                                            firstWeight = 0.95f,
+                                            secondWeight = 1.05f,
+                                            first = { mod ->
+                                                FirozaComboDropdown(
+                                                    value = row.brand,
+                                                    onValueChange = { buttonRows[idx] = row.copy(brand = it) },
+                                                    label = str(StrKey.brand),
+                                                    options = brandOptions,
+                                                    modifier = mod.testTag("button_row_brand_$idx")
+                                                )
+                                            },
+                                            second = { mod ->
+                                                OutlinedTextField(
+                                                    value = row.modelName,
+                                                    onValueChange = { buttonRows[idx] = row.copy(modelName = it) },
+                                                    label = { Text("${str(StrKey.modelName)} (e.g. it2163)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    singleLine = true,
+                                                    shape = FirozaFieldShape,
+                                                    colors = firozaFieldColors(),
+                                                    modifier = mod.testTag("button_row_name_$idx")
+                                                )
+                                            }
                                         )
-                                    },
-                                    second = { mod ->
-                                        OutlinedTextField(
-                                            value = row.modelName,
-                                            onValueChange = { buttonRows[idx] = row.copy(modelName = it) },
-                                            label = { Text("${str(StrKey.modelName)} (e.g. it2163)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            singleLine = true,
-                                            shape = FirozaFieldShape,
-                                            colors = firozaFieldColors(),
-                                            modifier = mod.testTag("button_row_name_$idx")
-                                        )
-                                    }
-                                )
 
-                                FirozaResponsivePair(
-                                    minTwoColumnWidth = 310.dp,
-                                    first = { mod ->
-                                        ColorVariationDropdown(
-                                            value = row.color,
-                                            onValueChange = { buttonRows[idx] = row.copy(color = it) },
-                                            modifier = mod.testTag("button_row_color_$idx")
-                                        )
-                                    },
-                                    second = { mod ->
-                                        OutlinedTextField(
-                                            value = row.price,
-                                            onValueChange = { buttonRows[idx] = row.copy(price = it) },
-                                            label = { Text(str(StrKey.sellingPrice), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            singleLine = true,
-                                            shape = FirozaFieldShape,
-                                            colors = firozaFieldColors(),
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            modifier = mod.testTag("button_row_price_$idx")
+                                        FirozaResponsivePair(
+                                            minTwoColumnWidth = 280.dp,
+                                            first = { mod ->
+                                                ColorVariationDropdown(
+                                                    value = row.color,
+                                                    onValueChange = { buttonRows[idx] = row.copy(color = it) },
+                                                    modifier = mod.testTag("button_row_color_$idx")
+                                                )
+                                            },
+                                            second = { mod ->
+                                                OutlinedTextField(
+                                                    value = row.price,
+                                                    onValueChange = { buttonRows[idx] = row.copy(price = it) },
+                                                    label = { Text(str(StrKey.sellingPrice), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    singleLine = true,
+                                                    shape = FirozaFieldShape,
+                                                    colors = firozaFieldColors(),
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = mod.testTag("button_row_price_$idx")
+                                                )
+                                            }
                                         )
                                     }
-                                )
+                                }
                             }
                         }
                     }
 
                     FirozaResponsivePair(
-                        minTwoColumnWidth = 300.dp,
+                        minTwoColumnWidth = 280.dp,
                         first = { mod ->
                             OutlinedButton(
                                 onClick = { buttonRows.add(ButtonModelRowState(id = nextRowId++)) },
                                 shape = FirozaButtonShape,
-                                modifier = mod.height(48.dp).testTag("add_button_model_row_btn")
+                                modifier = mod.heightIn(min = 48.dp).testTag("add_button_model_row_btn")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -573,7 +653,7 @@ fun ProductAddComposer(
                                 },
                                 enabled = activeValidCount > 0,
                                 shape = FirozaButtonShape,
-                                modifier = mod.height(48.dp).testTag("queue_button_models_btn")
+                                modifier = mod.heightIn(min = 48.dp).testTag("queue_button_models_btn")
                             ) {
                                 Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -586,6 +666,7 @@ fun ProductAddComposer(
 
             // Shared batch queue preview
             if (queuedDrafts.isNotEmpty()) {
+                var queueExpanded by remember { mutableStateOf(true) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Card(
                     shape = FirozaFieldShape,
@@ -600,41 +681,61 @@ fun ProductAddComposer(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "${str(StrKey.pendingBatchQueue)} (${queuedDrafts.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        queuedDrafts.forEachIndexed { qIdx, item ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = buildString {
-                                        append(item.name)
-                                        if (!item.model.isNullOrBlank()) append(" (${item.model})")
-                                        append(" · ")
-                                        append(if (item.isSmartphone) str(StrKey.smartphone) else str(StrKey.buttonPhone))
-                                        append(" · ")
-                                        append(Formatters.money(item.sellingPrice))
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                IconButton(
-                                    onClick = { queuedDrafts.removeAt(qIdx) },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = str(StrKey.remove),
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { queueExpanded = !queueExpanded }
+                                .minimumInteractiveComponentSize(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${str(StrKey.pendingBatchQueue)} (${queuedDrafts.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (queueExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = if (queueExpanded) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        AnimatedVisibility(visible = queueExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                queuedDrafts.forEachIndexed { qIdx, item ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = buildString {
+                                                append(item.name)
+                                                if (!item.model.isNullOrBlank()) append(" (${item.model})")
+                                                append(" · ")
+                                                append(if (item.isSmartphone) str(StrKey.smartphone) else str(StrKey.buttonPhone))
+                                                append(" · ")
+                                                append(Formatters.money(item.sellingPrice))
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        IconButton(
+                                            onClick = { queuedDrafts.removeAt(qIdx) },
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = str(StrKey.remove),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

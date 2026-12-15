@@ -2,10 +2,17 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,6 +38,8 @@ import androidx.compose.material.icons.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -61,6 +70,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,14 +79,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ImeiUnitEntity
 import com.example.data.local.SalesReturnEntity
@@ -347,769 +360,778 @@ fun SalesScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        item(key = "sales_tab_switcher") {
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .widthIn(max = 840.dp)
-                    .fillMaxWidth()
-            ) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("sales_tab_new")
-                ) {
-                    Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(str(StrKey.newSale))
-                }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("sales_tab_history")
-                ) {
-                    Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("${str(StrKey.salesHistory)} (${visibleHistorySource.size})")
-                }
-            }
-        }
-
-        if (selectedTab == 0) {
-            if (!canSell) {
-                item(key = "perm_disabled") {
-                    Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                        PermissionDisabledBanner(modifier = Modifier.testTag("sales_permission_disabled_banner"))
+    val renderSalesmanCard: @Composable (Modifier) -> Unit = { mod ->
+        val selectedSm = activeSalesmen.find { it.id == selectedSalesmanId }
+        FirozaSectionCard(
+            title = str(StrKey.selectSalesman),
+            subtitle = selectedSm?.fullName ?: effectiveSalesmanName,
+            modifier = mod,
+            collapsible = true,
+            initialExpanded = true,
+            toggleTestTag = "sales_salesman_toggle"
+        ) {
+            FirozaEntityDropdown(
+                label = str(StrKey.salesman),
+                selectedText = selectedSm?.let {
+                    "${it.fullName}${it.phone?.let { p -> " ($p)" } ?: ""}"
+                } ?: effectiveSalesmanName,
+                items = activeSalesmen,
+                itemLabel = { it.fullName },
+                itemSubLabel = { it.phone },
+                isSelected = { it.id == selectedSalesmanId },
+                searchable = activeSalesmen.size > 5,
+                searchFilter = { s, q ->
+                    s.fullName.lowercase().contains(q) || (s.phone?.lowercase()?.contains(q) == true)
+                },
+                leadingIcon = Icons.Default.Person,
+                onSelect = { s ->
+                    if (selectedSalesmanId != s.id) {
+                        selectedSalesmanId = s.id
+                        cart = emptyList()
                     }
-                }
-            }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("sale_salesman_dropdown")
+            )
+        }
+    }
 
-            lastReceipt?.let { rec ->
-                item(key = "last_receipt_card") {
-                    Card(
-                        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
-                        shape = FirozaCardShape,
-                        colors = CardDefaults.cardColors(containerColor = semantic.successContainer),
-                        border = BorderStroke(1.dp, semantic.success)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = semantic.success)
-                                    Spacer(Modifier.width(8.dp))
-                                    Column {
-                                        Text(str(StrKey.done), fontWeight = FontWeight.Bold, color = semantic.success)
-                                        Text(
-                                            "${rec.retailerName} · ${Formatters.money(rec.total)}",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    shape = FirozaButtonShape,
-                                    onClick = {
-                                        scope.launch {
-                                            val items = onLoadSaleItems(rec.saleId)
-                                            PrintAndExport.printSaleInvoice(
-                                                context = context,
-                                                lang = lang,
-                                                business = businessInfo,
-                                                invoiceId = rec.saleId,
-                                                dateMillis = rec.createdAt,
-                                                retailerName = rec.retailerName,
-                                                retailerPhone = rec.retailerPhone,
-                                                salesmanName = rec.salesmanName,
-                                                items = items,
-                                                total = rec.total,
-                                                paid = rec.paid,
-                                                subtotal = rec.subtotal,
-                                                discount = rec.discount,
-                                                deliveryCharge = rec.deliveryCharge
-                                            )
+    val renderRetailerCard: @Composable (Modifier) -> Unit = { mod ->
+        FirozaSectionCard(
+            title = str(StrKey.selectRetailer),
+            subtitle = selectedRetailer?.name,
+            modifier = mod,
+            collapsible = true,
+            initialExpanded = true,
+            toggleTestTag = "sales_retailer_toggle"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val salesmanNameById = remember(users) { users.associate { it.id to it.fullName } }
+                FirozaEntityDropdown(
+                    label = str(StrKey.customer),
+                    selectedText = selectedRetailer?.let {
+                        "${it.name}${if (!it.phone.isNullOrBlank()) " (${it.phone})" else ""}"
+                    } ?: "",
+                    items = retailers,
+                    itemLabel = { r ->
+                        "${r.name}${if (r.blocked) " [${str(StrKey.blocked)}]" else ""}"
+                    },
+                    itemSubLabel = { r ->
+                        listOfNotNull(
+                            r.phone,
+                            salesmanNameById[r.salesmanId],
+                            "${str(StrKey.due)}: ${Formatters.money(r.due)}"
+                        ).joinToString(" · ")
+                    },
+                    isSelected = { it.id == selectedRetailer?.id },
+                    searchable = true,
+                    searchFilter = { r, q ->
+                        r.name.lowercase().contains(q) ||
+                            (r.phone?.lowercase()?.contains(q) == true) ||
+                            (r.address?.lowercase()?.contains(q) == true)
+                    },
+                    leadingIcon = Icons.Default.Storefront,
+                    onSelect = { r ->
+                        selectedRetailerId = r.id
+                        val currentAlreadyAssigned = r.assignedSalesmen.any { it.salesmanId == selectedSalesmanId }
+                        if (user.isAdmin && !currentAlreadyAssigned && activeSalesmen.any { it.id == r.salesmanId } && selectedSalesmanId != r.salesmanId) {
+                            selectedSalesmanId = r.salesmanId
+                            cart = emptyList()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("sale_retailer_dropdown")
+                )
+
+                selectedRetailer?.let { r ->
+                    val displayDue = if (activeSrBreakdown != null && r.assignedSalesmen.size > 1) effectiveSrDue else r.due
+                    val displayLimit = if (effectiveSrLimit > 0.0) effectiveSrLimit else r.creditLimit
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val dueInfo: @Composable (Modifier) -> Unit = { infoMod ->
+                            Column(modifier = infoMod) {
+                                Text(
+                                    text = buildString {
+                                        append("${str(StrKey.due)}: ${Formatters.money(displayDue)}")
+                                        if (activeSrBreakdown != null && r.assignedSalesmen.size > 1) {
+                                            append(" (${activeSrBreakdown.salesmanName}) · ${str(StrKey.total)}: ${Formatters.money(r.due)}")
                                         }
                                     },
-                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("sale_print_receipt_btn")
-                                ) {
-                                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(str(StrKey.printReceipt))
-                                }
-                                OutlinedButton(
-                                    shape = FirozaButtonShape,
-                                    onClick = {
-                                        scope.launch {
-                                            val items = onLoadSaleItems(rec.saleId)
-                                            PrintAndExport.shareSaleInvoicePdf(
-                                                context = context,
-                                                lang = lang,
-                                                business = businessInfo,
-                                                invoiceId = rec.saleId,
-                                                dateMillis = rec.createdAt,
-                                                retailerName = rec.retailerName,
-                                                retailerPhone = rec.retailerPhone,
-                                                salesmanName = rec.salesmanName,
-                                                items = items,
-                                                subtotal = rec.subtotal,
-                                                discount = rec.discount,
-                                                deliveryCharge = rec.deliveryCharge,
-                                                total = rec.total,
-                                                paid = rec.paid
-                                            )
-                                        }
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (displayDue > 0.01) MaterialTheme.colorScheme.error else semantic.success
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (displayLimit > 0.0) append("${str(StrKey.creditLimit)}: ${Formatters.money(displayLimit)} · ")
+                                        append("${str(StrKey.discountPercent)}: ${Formatters.percent(effectiveDiscountPercent)}% · $effectiveDueDays ${str(StrKey.days)}")
                                     },
-                                    modifier = Modifier.heightIn(min = 44.dp).testTag("sale_share_pdf_btn")
-                                ) {
-                                    Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(str(StrKey.sharePdf))
-                                }
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                        }
+                        val ledgerButton: @Composable (Modifier) -> Unit = { btnMod ->
                             OutlinedButton(
-                                onClick = { onNavigateToRetailers(rec.retailerId, false) },
+                                onClick = { onNavigateToRetailers(r.id, false) },
                                 shape = FirozaButtonShape,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                modifier = btnMod.heightIn(min = 48.dp).testTag("sale_retailer_ledger_btn")
                             ) {
                                 Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("${str(StrKey.ledger)} · ${rec.retailerName}")
+                                Text(str(StrKey.ledger), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                    }
-                }
-            }
-
-            if (retailers.isEmpty()) {
-                item(key = "no_retailers") {
-                    Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                        EmptyStateBanner(message = str(StrKey.noData))
-                    }
-                }
-            } else {
-                if (user.isAdmin && activeSalesmen.isNotEmpty()) {
-                    item(key = "select_salesman_card") {
-                        Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                            FirozaSectionCard(title = str(StrKey.selectSalesman)) {
-                                val selectedSm = activeSalesmen.find { it.id == selectedSalesmanId }
-                                FirozaEntityDropdown(
-                                    label = str(StrKey.salesman),
-                                    selectedText = selectedSm?.let {
-                                        "${it.fullName}${it.phone?.let { p -> " ($p)" } ?: ""}"
-                                    } ?: effectiveSalesmanName,
-                                    items = activeSalesmen,
-                                    itemLabel = { it.fullName },
-                                    itemSubLabel = { it.phone },
-                                    isSelected = { it.id == selectedSalesmanId },
-                                    searchable = activeSalesmen.size > 5,
-                                    searchFilter = { s, q ->
-                                        s.fullName.lowercase().contains(q) || (s.phone?.lowercase()?.contains(q) == true)
-                                    },
-                                    leadingIcon = Icons.Default.Person,
-                                    onSelect = { s ->
-                                        if (selectedSalesmanId != s.id) {
-                                            selectedSalesmanId = s.id
-                                            cart = emptyList()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth().testTag("sale_salesman_dropdown")
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "select_retailer_card") {
-                    Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                        FirozaSectionCard(title = str(StrKey.selectRetailer)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val salesmanNameById = remember(users) { users.associate { it.id to it.fullName } }
-                                FirozaEntityDropdown(
-                                    label = str(StrKey.customer),
-                                    selectedText = selectedRetailer?.let {
-                                        "${it.name}${if (!it.phone.isNullOrBlank()) " (${it.phone})" else ""}"
-                                    } ?: "",
-                                    items = retailers,
-                                    itemLabel = { r ->
-                                        "${r.name}${if (r.blocked) " [${str(StrKey.blocked)}]" else ""}"
-                                    },
-                                    itemSubLabel = { r ->
-                                        listOfNotNull(
-                                            r.phone,
-                                            salesmanNameById[r.salesmanId],
-                                            "${str(StrKey.due)}: ${Formatters.money(r.due)}"
-                                        ).joinToString(" · ")
-                                    },
-                                    isSelected = { it.id == selectedRetailer?.id },
-                                    searchable = true,
-                                    searchFilter = { r, q ->
-                                        r.name.lowercase().contains(q) ||
-                                            (r.phone?.lowercase()?.contains(q) == true) ||
-                                            (r.address?.lowercase()?.contains(q) == true)
-                                    },
-                                    leadingIcon = Icons.Default.Storefront,
-                                    onSelect = { r ->
-                                        selectedRetailerId = r.id
-                                        val currentAlreadyAssigned = r.assignedSalesmen.any { it.salesmanId == selectedSalesmanId }
-                                        if (user.isAdmin && !currentAlreadyAssigned && activeSalesmen.any { it.id == r.salesmanId } && selectedSalesmanId != r.salesmanId) {
-                                            selectedSalesmanId = r.salesmanId
-                                            cart = emptyList()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth().testTag("sale_retailer_dropdown")
-                                )
-
-                                selectedRetailer?.let { r ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            val displayDue = if (activeSrBreakdown != null && r.assignedSalesmen.size > 1) effectiveSrDue else r.due
-                                            val displayLimit = if (effectiveSrLimit > 0.0) effectiveSrLimit else r.creditLimit
-                                            Text(
-                                                text = buildString {
-                                                    append("${str(StrKey.due)}: ${Formatters.money(displayDue)}")
-                                                    if (activeSrBreakdown != null && r.assignedSalesmen.size > 1) {
-                                                        append(" (${activeSrBreakdown.salesmanName}) · ${str(StrKey.total)}: ${Formatters.money(r.due)}")
-                                                    }
-                                                },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (displayDue > 0.01) MaterialTheme.colorScheme.error else semantic.success
-                                            )
-                                            Text(
-                                                text = buildString {
-                                                    if (displayLimit > 0.0) append("${str(StrKey.creditLimit)}: ${Formatters.money(displayLimit)} · ")
-                                                    append("${str(StrKey.discountPercent)}: ${Formatters.percent(effectiveDiscountPercent)}% · $effectiveDueDays ${str(StrKey.days)}")
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onNavigateToRetailers(r.id, false) },
-                                            shape = FirozaButtonShape,
-                                            modifier = Modifier.heightIn(min = 44.dp).testTag("sale_retailer_ledger_btn")
-                                        ) {
-                                            Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(str(StrKey.ledger))
-                                        }
-                                    }
-                                    if (r.assignedSalesmen.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            r.assignedSalesmen.forEach { b ->
-                                                val tag = b.brandScope.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-                                                StatusPill(
-                                                    text = "${b.salesmanName}$tag",
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                    contentColor = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (r.blocked) {
-                                        StatusPill(
-                                            text = str(StrKey.blockConfirm),
-                                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = MaterialTheme.colorScheme.error
-                                        )
-                                        Button(
-                                            onClick = { onNavigateToRetailers(r.id, false) },
-                                            shape = FirozaButtonShape,
-                                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                                        ) {
-                                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(str(StrKey.collectPayment))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (canSell && selectedRetailer != null && !selectedRetailer.blocked) {
-                    if (onlyHeldIds.isEmpty()) {
-                        item(key = "no_held_stock") {
-                            Column(
-                                modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PermissionDisabledBanner(
-                                    message = str(StrKey.noHeldStock),
-                                    modifier = Modifier.testTag("sales_no_held_stock_banner")
-                                )
-                                if (user.isAdmin) {
-                                    OutlinedButton(
-                                        onClick = { onNavigateToStockIssue(effectiveSalesmanId) },
-                                        shape = FirozaButtonShape,
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sales_goto_stock_issue_btn")
-                                    ) {
-                                        Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(str(StrKey.stockIssue))
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        item(key = "cart_builder_card") {
-                            Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                                CartBuilder(
-                                    mode = "sale",
-                                    salesmanId = effectiveSalesmanId,
-                                    products = products,
-                                    cart = cart,
-                                    onCartChange = { cart = it },
-                                    onValidateImei = onValidateImei,
-                                    editPrice = true,
-                                    onlyProductIds = onlyHeldIds,
-                                    heldQtyByProduct = heldQtyByProduct,
-                                    availableImeisByProduct = heldImeisByProduct,
-                                    autoStartScan = autoStartScan,
-                                    autoStartNonce = focusNonce
-                                )
-                            }
-                        }
-
-                        item(key = "checkout_card") {
-                            Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                                FirozaSectionCard {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        FirozaResponsivePair(
-                                            minTwoColumnWidth = 260.dp,
-                                            spacing = 8.dp,
-                                            first = { mod ->
-                                                OutlinedTextField(
-                                                    value = discountText,
-                                                    onValueChange = { discountText = it; discountManual = true },
-                                                    label = { Text(str(StrKey.discount)) },
-                                                    singleLine = true,
-                                                    shape = FirozaFieldShape,
-                                                    colors = firozaFieldColors(),
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                    modifier = mod.testTag("sale_discount_input")
-                                                )
-                                            },
-                                            second = { mod ->
-                                                OutlinedTextField(
-                                                    value = deliveryText,
-                                                    onValueChange = { deliveryText = it },
-                                                    label = { Text(str(StrKey.deliveryCharge)) },
-                                                    singleLine = true,
-                                                    shape = FirozaFieldShape,
-                                                    colors = firozaFieldColors(),
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                    modifier = mod.testTag("sale_delivery_input")
-                                                )
-                                            }
-                                        )
-
-                                        OutlinedTextField(
-                                            value = paidText,
-                                            onValueChange = { paidText = it },
-                                            label = { Text(str(StrKey.paid)) },
-                                            singleLine = true,
-                                            shape = FirozaFieldShape,
-                                            colors = firozaFieldColors(),
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            modifier = Modifier.fillMaxWidth().testTag("sale_paid_input")
-                                        )
-
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            AssistChip(
-                                                onClick = {
-                                                    paidText = Formatters.moneyInput(finalTotal)
-                                                },
-                                                label = { Text("${str(StrKey.quickPayAllChip)} (${Formatters.money(finalTotal)})") }
-                                            )
-                                            AssistChip(
-                                                onClick = { paidText = "0" },
-                                                label = { Text(str(StrKey.creditSaleChip)) }
-                                            )
-                                            if (effectiveDiscountPercent > 0.0 && cartSubtotal > 0.0) {
-                                                AssistChip(
-                                                    onClick = {
-                                                        discountManual = false
-                                                        discountText = Formatters.moneyInput(cartSubtotal * effectiveDiscountPercent / 100.0)
-                                                    },
-                                                    label = { Text("${str(StrKey.applyRetailerDiscount)} (${Formatters.percent(effectiveDiscountPercent)}%)") }
-                                                )
-                                            }
-                                        }
-
-                                        if (discountVal > 0.005 || deliveryVal > 0.005) {
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(str(StrKey.subtotal), style = MaterialTheme.typography.bodyMedium)
-                                                Text(Formatters.money(cartSubtotal), style = MaterialTheme.typography.bodyMedium)
-                                            }
-                                            if (discountVal > 0.005) {
-                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(str(StrKey.discount), style = MaterialTheme.typography.bodyMedium)
-                                                    Text("-${Formatters.money(discountVal)}", color = semantic.success)
-                                                }
-                                            }
-                                            if (deliveryVal > 0.005) {
-                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(str(StrKey.deliveryCharge), style = MaterialTheme.typography.bodyMedium)
-                                                    Text("+${Formatters.money(deliveryVal)}")
-                                                }
-                                            }
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(str(StrKey.total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                                Text(Formatters.money(finalTotal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(str(StrKey.due), style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                text = Formatters.money(dueAmount),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (dueAmount > 0.01) MaterialTheme.colorScheme.error else semantic.success
-                                            )
-                                        }
-
-                                        if (creditLimitExceeded) {
-                                            val limitText = if (srLimitExceeded) {
-                                                val proj = effectiveSrDue + dueAmount
-                                                "${str(StrKey.creditLimitExceeded)} (${activeSrBreakdown?.salesmanName ?: effectiveSalesmanName}): ${Formatters.money(proj)} > ${Formatters.money(effectiveSrLimit)}"
-                                            } else {
-                                                val proj = selectedRetailer!!.due + dueAmount
-                                                "${str(StrKey.creditLimitExceeded)}: ${Formatters.money(proj)} > ${Formatters.money(selectedRetailer.creditLimit)}"
-                                            }
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.errorContainer,
-                                                shape = RoundedCornerShape(12.dp),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                                    Text(
-                                                        text = limitText,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.error
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Button(
-                                            onClick = {
-                                                val r = selectedRetailer!!
-                                                val subtotalSnap = cartSubtotal
-                                                val discSnap = discountVal
-                                                val delivSnap = deliveryVal
-                                                val totalSnap = finalTotal
-                                                val paidSnap = paidAmount
-                                                val smNameSnap = effectiveSalesmanName
-                                                onConfirmSale(
-                                                    r.id,
-                                                    if (user.isAdmin) effectiveSalesmanId else null,
-                                                    cart,
-                                                    paidSnap,
-                                                    discSnap,
-                                                    delivSnap
-                                                ) { saleId ->
-                                                    lastReceipt = CompletedSaleReceipt(
-                                                        saleId = saleId,
-                                                        retailerId = r.id,
-                                                        retailerName = r.name,
-                                                        retailerPhone = r.phone,
-                                                        salesmanName = smNameSnap,
-                                                        subtotal = subtotalSnap,
-                                                        discount = discSnap,
-                                                        deliveryCharge = delivSnap,
-                                                        total = totalSnap,
-                                                        paid = paidSnap,
-                                                        createdAt = System.currentTimeMillis()
-                                                    )
-                                                    cart = emptyList()
-                                                    paidText = "0"
-                                                    discountText = ""
-                                                    deliveryText = ""
-                                                }
-                                            },
-                                            enabled = !busy && cart.isNotEmpty() && canSell && discountVal <= cartSubtotal + 0.005,
-                                            shape = FirozaButtonShape,
-                                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sale_confirm_btn")
-                                        ) {
-                                            Text(str(StrKey.confirm))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // SALES HISTORY TAB
-            item(key = "history_filters") {
-                Column(
-                    modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = historyQuery,
-                            onValueChange = { historyQuery = it; visibleHistoryCount = 20 },
-                            placeholder = { Text(if (lang == AppLang.BN) "খুঁজুন (ID / ক্রেতা / IMEI)" else "Search (ID / Customer / IMEI)") },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            singleLine = true,
-                            shape = FirozaFieldShape,
-                            colors = firozaFieldColors(),
-                            modifier = Modifier.weight(1f).testTag("sales_history_search_input")
-                        )
-                        OutlinedButton(
-                            onClick = { historyCsvLauncher.launch("firoza_sales_history.csv") },
-                            shape = FirozaButtonShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier.height(56.dp).testTag("sales_history_export_csv_btn")
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = str(StrKey.export))
-                        }
-                    }
-                    FirozaResponsivePair(
-                        minTwoColumnWidth = 280.dp,
-                        spacing = 8.dp,
-                        first = { mod ->
-                            DateInputField(
-                                value = historyFrom,
-                                onValueChange = { historyFrom = it; visibleHistoryCount = 20 },
-                                label = str(StrKey.dateFrom),
-                                modifier = mod
-                            )
-                        },
-                        second = { mod ->
-                            DateInputField(
-                                value = historyTo,
-                                onValueChange = { historyTo = it; visibleHistoryCount = 20 },
-                                label = str(StrKey.dateTo),
-                                modifier = mod
-                            )
-                        }
-                    )
-                }
-            }
-
-            if (filteredHistory.isEmpty()) {
-                item(key = "history_empty") {
-                    Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                        EmptyStateBanner(message = str(StrKey.noData))
-                    }
-                }
-            } else {
-                val visibleRows = filteredHistory.take(visibleHistoryCount)
-                items(visibleRows, key = { it.id }) { row ->
-                    Card(
-                        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
-                        shape = FirozaCardShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = row.retailerName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "#${row.id.take(8)} · ${Formatters.formatDateTime(row.createdAt)} · ${row.salesmanName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = Formatters.money(row.total),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    if (row.due > 0.01) {
-                                        Text(
-                                            text = "${str(StrKey.due)}: ${Formatters.money(row.due)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
-
+                        if (maxWidth >= 340.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "${str(StrKey.items)}: ${row.itemCount} | ${str(StrKey.paid)}: ${Formatters.money(row.paid)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (row.returnedAmount > 0.005) {
-                                    StatusPill(
-                                        text = "${str(StrKey.returnAmountLabel)}: ${Formatters.money(row.returnedAmount)}",
-                                        containerColor = semantic.warningContainer,
-                                        contentColor = semantic.warning
-                                    )
-                                }
+                                dueInfo(Modifier.weight(1f))
+                                ledgerButton(Modifier)
                             }
-
-                            if (row.discount > 0.005 || row.deliveryCharge > 0.005) {
-                                Text(
-                                    text = buildString {
-                                        append("${str(StrKey.subtotal)}: ${Formatters.money(row.subtotal)}")
-                                        if (row.discount > 0.005) append(" · -${str(StrKey.discount)}: ${Formatters.money(row.discount)}")
-                                        if (row.deliveryCharge > 0.005) append(" · +${str(StrKey.deliveryCharge)}: ${Formatters.money(row.deliveryCharge)}")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            if (row.imeis.isNotEmpty()) {
-                                Text(
-                                    text = "IMEI: ${row.imeis.joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch {
-                                            val items = onLoadSaleItems(row.id)
-                                            PrintAndExport.printSaleInvoice(
-                                                context, lang, businessInfo, row.id, row.createdAt,
-                                                row.retailerName, row.retailerPhone, row.salesmanName,
-                                                items, row.total, row.paid, row.subtotal, row.discount, row.deliveryCharge
-                                            )
-                                        }
-                                    },
-                                    shape = FirozaButtonShape,
-                                    modifier = Modifier.heightIn(min = 42.dp).testTag("history_print_${row.id}")
-                                ) {
-                                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(str(StrKey.print))
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch {
-                                            val items = onLoadSaleItems(row.id)
-                                            PrintAndExport.shareSaleInvoicePdf(
-                                                context, lang, businessInfo, row.id, row.createdAt,
-                                                row.retailerName, row.retailerPhone, row.salesmanName,
-                                                items, row.subtotal, row.discount, row.deliveryCharge, row.total, row.paid
-                                            )
-                                        }
-                                    },
-                                    shape = FirozaButtonShape,
-                                    modifier = Modifier.heightIn(min = 42.dp).testTag("history_share_${row.id}")
-                                ) {
-                                    Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
-                                }
-                                if (canReturn) {
-                                    OutlinedButton(
-                                        onClick = { returnTargetSale = row },
-                                        shape = FirozaButtonShape,
-                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag("history_return_${row.id}")
-                                    ) {
-                                        Icon(Icons.Default.AssignmentReturn, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(str(StrKey.customerReturn))
-                                    }
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                                if (user.isAdmin) {
-                                    IconButton(
-                                        onClick = { deleteSaleTarget = row },
-                                        modifier = Modifier.testTag("history_delete_${row.id}")
-                                    ) {
-                                        Icon(Icons.Default.Delete, contentDescription = str(StrKey.remove), tint = MaterialTheme.colorScheme.error)
-                                    }
-                                }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                dueInfo(Modifier.fillMaxWidth())
+                                ledgerButton(Modifier.fillMaxWidth())
                             }
                         }
                     }
-                }
-
-                if (filteredHistory.size > visibleHistoryCount) {
-                    item(key = "history_show_more") {
-                        OutlinedButton(
-                            onClick = { visibleHistoryCount += 20 },
-                            shape = FirozaButtonShape,
-                            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().height(48.dp)
-                                .testTag("sales_history_show_more")
+                    if (r.assignedSalesmen.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("${str(StrKey.showMore)} (${filteredHistory.size - visibleHistoryCount})")
+                            r.assignedSalesmen.forEach { b ->
+                                val tag = b.brandScope.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                                StatusPill(
+                                    text = "${b.salesmanName}$tag",
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    if (r.blocked) {
+                        StatusPill(
+                            text = str(StrKey.blockConfirm),
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                        Button(
+                            onClick = { onNavigateToRetailers(r.id, false) },
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(str(StrKey.collectPayment), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
+    }
 
-        item(key = "bottom_spacer") {
-            Spacer(Modifier.height(12.dp))
+    val renderCheckoutCard: @Composable (Modifier) -> Unit = { mod ->
+        FirozaSectionCard(
+            title = str(StrKey.total),
+            subtitle = "${Formatters.money(finalTotal)} · ${str(StrKey.due)}: ${Formatters.money(dueAmount)}",
+            modifier = mod,
+            collapsible = true,
+            initialExpanded = true,
+            toggleTestTag = "sales_checkout_toggle"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FirozaResponsivePair(
+                    minTwoColumnWidth = 260.dp,
+                    spacing = 8.dp,
+                    first = { fMod ->
+                        OutlinedTextField(
+                            value = discountText,
+                            onValueChange = { discountText = it; discountManual = true },
+                            label = { Text(str(StrKey.discount), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = fMod.testTag("sale_discount_input")
+                        )
+                    },
+                    second = { sMod ->
+                        OutlinedTextField(
+                            value = deliveryText,
+                            onValueChange = { deliveryText = it },
+                            label = { Text(str(StrKey.deliveryCharge), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            shape = FirozaFieldShape,
+                            colors = firozaFieldColors(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = sMod.testTag("sale_delivery_input")
+                        )
+                    }
+                )
+
+                OutlinedTextField(
+                    value = paidText,
+                    onValueChange = { paidText = it },
+                    label = { Text(str(StrKey.paid)) },
+                    singleLine = true,
+                    shape = FirozaFieldShape,
+                    colors = firozaFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().testTag("sale_paid_input")
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AssistChip(
+                        onClick = {
+                            paidText = Formatters.moneyInput(finalTotal)
+                        },
+                        label = { Text("${str(StrKey.quickPayAllChip)} (${Formatters.money(finalTotal)})") }
+                    )
+                    AssistChip(
+                        onClick = { paidText = "0" },
+                        label = { Text(str(StrKey.creditSaleChip)) }
+                    )
+                    if (effectiveDiscountPercent > 0.0 && cartSubtotal > 0.0) {
+                        AssistChip(
+                            onClick = {
+                                discountManual = false
+                                discountText = Formatters.moneyInput(cartSubtotal * effectiveDiscountPercent / 100.0)
+                            },
+                            label = { Text("${str(StrKey.applyRetailerDiscount)} (${Formatters.percent(effectiveDiscountPercent)}%)") }
+                        )
+                    }
+                }
+
+                if (discountVal > 0.005 || deliveryVal > 0.005) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(str(StrKey.subtotal), style = MaterialTheme.typography.bodyMedium)
+                        Text(Formatters.money(cartSubtotal), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (discountVal > 0.005) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(str(StrKey.discount), style = MaterialTheme.typography.bodyMedium)
+                            Text("-${Formatters.money(discountVal)}", color = semantic.success)
+                        }
+                    }
+                    if (deliveryVal > 0.005) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(str(StrKey.deliveryCharge), style = MaterialTheme.typography.bodyMedium)
+                            Text("+${Formatters.money(deliveryVal)}")
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(str(StrKey.total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(Formatters.money(finalTotal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(str(StrKey.due), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = Formatters.money(dueAmount),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (dueAmount > 0.01) MaterialTheme.colorScheme.error else semantic.success
+                    )
+                }
+
+                if (creditLimitExceeded) {
+                    val limitText = if (srLimitExceeded) {
+                        val proj = effectiveSrDue + dueAmount
+                        "${str(StrKey.creditLimitExceeded)} (${activeSrBreakdown?.salesmanName ?: effectiveSalesmanName}): ${Formatters.money(proj)} > ${Formatters.money(effectiveSrLimit)}"
+                    } else {
+                        val proj = selectedRetailer!!.due + dueAmount
+                        "${str(StrKey.creditLimitExceeded)}: ${Formatters.money(proj)} > ${Formatters.money(selectedRetailer.creditLimit)}"
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Text(
+                                text = limitText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        val r = selectedRetailer!!
+                        val subtotalSnap = cartSubtotal
+                        val discSnap = discountVal
+                        val delivSnap = deliveryVal
+                        val totalSnap = finalTotal
+                        val paidSnap = paidAmount
+                        val smNameSnap = effectiveSalesmanName
+                        onConfirmSale(
+                            r.id,
+                            if (user.isAdmin) effectiveSalesmanId else null,
+                            cart,
+                            paidSnap,
+                            discSnap,
+                            delivSnap
+                        ) { saleId ->
+                            lastReceipt = CompletedSaleReceipt(
+                                saleId = saleId,
+                                retailerId = r.id,
+                                retailerName = r.name,
+                                retailerPhone = r.phone,
+                                salesmanName = smNameSnap,
+                                subtotal = subtotalSnap,
+                                discount = discSnap,
+                                deliveryCharge = delivSnap,
+                                total = totalSnap,
+                                paid = paidSnap,
+                                createdAt = System.currentTimeMillis()
+                            )
+                            cart = emptyList()
+                            paidText = "0"
+                            discountText = ""
+                            deliveryText = ""
+                        }
+                    },
+                    enabled = !busy && cart.isNotEmpty() && canSell && discountVal <= cartSubtotal + 0.005,
+                    shape = FirozaButtonShape,
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sale_confirm_btn")
+                ) {
+                    Text(str(StrKey.confirm))
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useTwoColumns = maxWidth >= 820.dp
+        val contentPadding = if (maxWidth >= 600.dp) 20.dp else 14.dp
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            item(key = "sales_tab_switcher") {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .widthIn(max = 1120.dp)
+                        .fillMaxWidth()
+                ) {
+                    SegmentedButton(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        modifier = Modifier.testTag("sales_tab_new")
+                    ) {
+                        Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(str(StrKey.newSale), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    SegmentedButton(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        modifier = Modifier.testTag("sales_tab_history")
+                    ) {
+                        Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${str(StrKey.salesHistory)} (${visibleHistorySource.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            if (selectedTab == 0) {
+                if (!canSell) {
+                    item(key = "perm_disabled") {
+                        Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                            PermissionDisabledBanner(modifier = Modifier.testTag("sales_permission_disabled_banner"))
+                        }
+                    }
+                }
+
+                lastReceipt?.let { rec ->
+                    item(key = "last_receipt_card") {
+                        Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                            FirozaSectionCard(
+                                title = str(StrKey.done),
+                                subtitle = "${rec.retailerName} · ${Formatters.money(rec.total)}",
+                                headerAction = {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = str(StrKey.done), tint = semantic.success)
+                                },
+                                containerColor = semantic.successContainer,
+                                collapsible = true,
+                                initialExpanded = true,
+                                toggleTestTag = "sales_last_receipt_toggle"
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FirozaResponsivePair(
+                                        minTwoColumnWidth = 280.dp,
+                                        spacing = 8.dp,
+                                        first = { mod ->
+                                            Button(
+                                                shape = FirozaButtonShape,
+                                                onClick = {
+                                                    scope.launch {
+                                                        val items = onLoadSaleItems(rec.saleId)
+                                                        PrintAndExport.printSaleInvoice(
+                                                            context = context,
+                                                            lang = lang,
+                                                            business = businessInfo,
+                                                            invoiceId = rec.saleId,
+                                                            dateMillis = rec.createdAt,
+                                                            retailerName = rec.retailerName,
+                                                            retailerPhone = rec.retailerPhone,
+                                                            salesmanName = rec.salesmanName,
+                                                            items = items,
+                                                            total = rec.total,
+                                                            paid = rec.paid,
+                                                            subtotal = rec.subtotal,
+                                                            discount = rec.discount,
+                                                            deliveryCharge = rec.deliveryCharge
+                                                        )
+                                                    }
+                                                },
+                                                modifier = mod.heightIn(min = 48.dp).testTag("sale_print_receipt_btn")
+                                            ) {
+                                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.printReceipt), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        },
+                                        second = { mod ->
+                                            OutlinedButton(
+                                                shape = FirozaButtonShape,
+                                                onClick = {
+                                                    scope.launch {
+                                                        val items = onLoadSaleItems(rec.saleId)
+                                                        PrintAndExport.shareSaleInvoicePdf(
+                                                            context = context,
+                                                            lang = lang,
+                                                            business = businessInfo,
+                                                            invoiceId = rec.saleId,
+                                                            dateMillis = rec.createdAt,
+                                                            retailerName = rec.retailerName,
+                                                            retailerPhone = rec.retailerPhone,
+                                                            salesmanName = rec.salesmanName,
+                                                            items = items,
+                                                            subtotal = rec.subtotal,
+                                                            discount = rec.discount,
+                                                            deliveryCharge = rec.deliveryCharge,
+                                                            total = rec.total,
+                                                            paid = rec.paid
+                                                        )
+                                                    }
+                                                },
+                                                modifier = mod.heightIn(min = 48.dp).testTag("sale_share_pdf_btn")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(str(StrKey.sharePdf), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    )
+                                    OutlinedButton(
+                                        onClick = { onNavigateToRetailers(rec.retailerId, false) },
+                                        shape = FirozaButtonShape,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("${str(StrKey.ledger)} · ${rec.retailerName}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (retailers.isEmpty()) {
+                    item(key = "no_retailers") {
+                        Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                            EmptyStateBanner(message = str(StrKey.noData))
+                        }
+                    }
+                } else {
+                    if (useTwoColumns && user.isAdmin && activeSalesmen.isNotEmpty()) {
+                        item(key = "actors_row") {
+                            Row(
+                                modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                renderSalesmanCard(Modifier.weight(0.85f))
+                                renderRetailerCard(Modifier.weight(1.15f))
+                            }
+                        }
+                    } else {
+                        if (user.isAdmin && activeSalesmen.isNotEmpty()) {
+                            item(key = "select_salesman_card") {
+                                renderSalesmanCard(Modifier.widthIn(max = 1120.dp).fillMaxWidth())
+                            }
+                        }
+                        item(key = "select_retailer_card") {
+                            renderRetailerCard(Modifier.widthIn(max = 1120.dp).fillMaxWidth())
+                        }
+                    }
+
+                    if (canSell && selectedRetailer != null && !selectedRetailer.blocked) {
+                        if (onlyHeldIds.isEmpty()) {
+                            item(key = "no_held_stock") {
+                                Column(
+                                    modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PermissionDisabledBanner(
+                                        message = str(StrKey.noHeldStock),
+                                        modifier = Modifier.testTag("sales_no_held_stock_banner")
+                                    )
+                                    if (user.isAdmin) {
+                                        OutlinedButton(
+                                            onClick = { onNavigateToStockIssue(effectiveSalesmanId) },
+                                            shape = FirozaButtonShape,
+                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sales_goto_stock_issue_btn")
+                                        ) {
+                                            Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(str(StrKey.stockIssue), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (useTwoColumns) {
+                            item(key = "pos_two_pane") {
+                                Row(
+                                    modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Box(modifier = Modifier.weight(1.2f)) {
+                                        CartBuilder(
+                                            mode = "sale",
+                                            salesmanId = effectiveSalesmanId,
+                                            products = products,
+                                            cart = cart,
+                                            onCartChange = { cart = it },
+                                            onValidateImei = onValidateImei,
+                                            editPrice = true,
+                                            onlyProductIds = onlyHeldIds,
+                                            heldQtyByProduct = heldQtyByProduct,
+                                            availableImeisByProduct = heldImeisByProduct,
+                                            autoStartScan = autoStartScan,
+                                            autoStartNonce = focusNonce
+                                        )
+                                    }
+                                    renderCheckoutCard(Modifier.weight(0.9f))
+                                }
+                            }
+                        } else {
+                            item(key = "cart_builder_card") {
+                                Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                                    CartBuilder(
+                                        mode = "sale",
+                                        salesmanId = effectiveSalesmanId,
+                                        products = products,
+                                        cart = cart,
+                                        onCartChange = { cart = it },
+                                        onValidateImei = onValidateImei,
+                                        editPrice = true,
+                                        onlyProductIds = onlyHeldIds,
+                                        heldQtyByProduct = heldQtyByProduct,
+                                        availableImeisByProduct = heldImeisByProduct,
+                                        autoStartScan = autoStartScan,
+                                        autoStartNonce = focusNonce
+                                    )
+                                }
+                            }
+
+                            item(key = "checkout_card") {
+                                renderCheckoutCard(Modifier.widthIn(max = 1120.dp).fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            } else {
+                // SALES HISTORY TAB
+                item(key = "history_filters") {
+                    Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                        FirozaSectionCard(
+                            title = str(StrKey.salesHistory),
+                            subtitle = "${filteredHistory.size} / ${visibleHistorySource.size}",
+                            collapsible = true,
+                            initialExpanded = true,
+                            toggleTestTag = "sales_history_filter_toggle"
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = historyQuery,
+                                        onValueChange = { historyQuery = it; visibleHistoryCount = 20 },
+                                        placeholder = { Text(if (lang == AppLang.BN) "খুঁজুন (ID / ক্রেতা / IMEI)" else "Search (ID / Customer / IMEI)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                        singleLine = true,
+                                        shape = FirozaFieldShape,
+                                        colors = firozaFieldColors(),
+                                        modifier = Modifier.weight(1f).testTag("sales_history_search_input")
+                                    )
+                                    OutlinedButton(
+                                        onClick = { historyCsvLauncher.launch("firoza_sales_history.csv") },
+                                        shape = FirozaButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        modifier = Modifier.height(56.dp).testTag("sales_history_export_csv_btn")
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = str(StrKey.export))
+                                    }
+                                }
+                                FirozaResponsivePair(
+                                    minTwoColumnWidth = 280.dp,
+                                    spacing = 8.dp,
+                                    first = { mod ->
+                                        DateInputField(
+                                            value = historyFrom,
+                                            onValueChange = { historyFrom = it; visibleHistoryCount = 20 },
+                                            label = str(StrKey.dateFrom),
+                                            modifier = mod
+                                        )
+                                    },
+                                    second = { mod ->
+                                        DateInputField(
+                                            value = historyTo,
+                                            onValueChange = { historyTo = it; visibleHistoryCount = 20 },
+                                            label = str(StrKey.dateTo),
+                                            modifier = mod
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredHistory.isEmpty()) {
+                    item(key = "history_empty") {
+                        Box(modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()) {
+                            EmptyStateBanner(message = str(StrKey.noData))
+                        }
+                    }
+                } else {
+                    val visibleRows = filteredHistory.take(visibleHistoryCount)
+                    if (useTwoColumns) {
+                        val historyPairs = visibleRows.chunked(2)
+                        items(historyPairs, key = { pair -> pair.joinToString("_") { it.id } }) { pair ->
+                            Row(
+                                modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                pair.forEach { row ->
+                                    SaleHistoryItemCard(
+                                        row = row,
+                                        canReturn = canReturn,
+                                        isAdmin = user.isAdmin,
+                                        onPrint = {
+                                            scope.launch {
+                                                val items = onLoadSaleItems(row.id)
+                                                PrintAndExport.printSaleInvoice(
+                                                    context, lang, businessInfo, row.id, row.createdAt,
+                                                    row.retailerName, row.retailerPhone, row.salesmanName,
+                                                    items, row.total, row.paid, row.subtotal, row.discount, row.deliveryCharge
+                                                )
+                                            }
+                                        },
+                                        onShare = {
+                                            scope.launch {
+                                                val items = onLoadSaleItems(row.id)
+                                                PrintAndExport.shareSaleInvoicePdf(
+                                                    context, lang, businessInfo, row.id, row.createdAt,
+                                                    row.retailerName, row.retailerPhone, row.salesmanName,
+                                                    items, row.subtotal, row.discount, row.deliveryCharge, row.total, row.paid
+                                                )
+                                            }
+                                        },
+                                        onReturn = { returnTargetSale = row },
+                                        onDelete = { deleteSaleTarget = row },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(visibleRows, key = { it.id }) { row ->
+                            SaleHistoryItemCard(
+                                row = row,
+                                canReturn = canReturn,
+                                isAdmin = user.isAdmin,
+                                onPrint = {
+                                    scope.launch {
+                                        val items = onLoadSaleItems(row.id)
+                                        PrintAndExport.printSaleInvoice(
+                                            context, lang, businessInfo, row.id, row.createdAt,
+                                            row.retailerName, row.retailerPhone, row.salesmanName,
+                                            items, row.total, row.paid, row.subtotal, row.discount, row.deliveryCharge
+                                        )
+                                    }
+                                },
+                                onShare = {
+                                    scope.launch {
+                                        val items = onLoadSaleItems(row.id)
+                                        PrintAndExport.shareSaleInvoicePdf(
+                                            context, lang, businessInfo, row.id, row.createdAt,
+                                            row.retailerName, row.retailerPhone, row.salesmanName,
+                                            items, row.subtotal, row.discount, row.deliveryCharge, row.total, row.paid
+                                        )
+                                    }
+                                },
+                                onReturn = { returnTargetSale = row },
+                                onDelete = { deleteSaleTarget = row },
+                                modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    if (filteredHistory.size > visibleHistoryCount) {
+                        item(key = "history_show_more") {
+                            OutlinedButton(
+                                onClick = { visibleHistoryCount += 20 },
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth().height(48.dp)
+                                    .testTag("sales_history_show_more")
+                            ) {
+                                Text("${str(StrKey.showMore)} (${filteredHistory.size - visibleHistoryCount})")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "bottom_spacer") {
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 
@@ -1139,6 +1161,184 @@ fun SalesScreen(
                 deleteSaleTarget = null
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SaleHistoryItemCard(
+    row: SaleHistoryRow,
+    canReturn: Boolean,
+    isAdmin: Boolean,
+    onPrint: () -> Unit,
+    onShare: () -> Unit,
+    onReturn: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val semantic = LocalSemanticColors.current
+    var expanded by rememberSaveable("sale_hist_card_${row.id}") { mutableStateOf(true) }
+
+    Card(
+        modifier = modifier,
+        shape = FirozaCardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = row.retailerName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "#${row.id.take(8)} · ${Formatters.formatDateTime(row.createdAt)} · ${row.salesmanName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = Formatters.money(row.total),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (row.due > 0.01) {
+                            Text(
+                                text = "${str(StrKey.due)}: ${Formatters.money(row.due)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(40.dp)
+                            .testTag("history_card_toggle_${row.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (expanded) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${str(StrKey.items)}: ${row.itemCount} | ${str(StrKey.paid)}: ${Formatters.money(row.paid)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (row.returnedAmount > 0.005) {
+                    StatusPill(
+                        text = "${str(StrKey.returnAmountLabel)}: ${Formatters.money(row.returnedAmount)}",
+                        containerColor = semantic.warningContainer,
+                        contentColor = semantic.warning
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    if (row.discount > 0.005 || row.deliveryCharge > 0.005) {
+                        Text(
+                            text = buildString {
+                                append("${str(StrKey.subtotal)}: ${Formatters.money(row.subtotal)}")
+                                if (row.discount > 0.005) append(" · -${str(StrKey.discount)}: ${Formatters.money(row.discount)}")
+                                if (row.deliveryCharge > 0.005) append(" · +${str(StrKey.deliveryCharge)}: ${Formatters.money(row.deliveryCharge)}")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (row.imeis.isNotEmpty()) {
+                        Text(
+                            text = "IMEI: ${row.imeis.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPrint,
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("history_print_${row.id}")
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(str(StrKey.print), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onShare,
+                            shape = FirozaButtonShape,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("history_share_${row.id}")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = str(StrKey.sharePdf), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(str(StrKey.sharePdf), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (canReturn) {
+                            OutlinedButton(
+                                onClick = onReturn,
+                                shape = FirozaButtonShape,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("history_return_${row.id}")
+                            ) {
+                                Icon(Icons.Default.AssignmentReturn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(str(StrKey.customerReturn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (isAdmin) {
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("history_delete_${row.id}")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = str(StrKey.remove), tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

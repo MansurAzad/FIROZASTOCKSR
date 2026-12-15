@@ -85,12 +85,15 @@ fun DealerRiskSection(
 
     FirozaSectionCard(
         title = str(StrKey.paymentRisk),
+        collapsible = true,
+        initialExpanded = true,
+        toggleTestTag = "dashboard_dealer_risk_toggle",
         headerAction = {
             Button(
                 onClick = onAssessRisk,
                 enabled = !busy && risks.isNotEmpty(),
                 shape = FirozaButtonShape,
-                modifier = Modifier.testTag("assess_dealer_risk_btn")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("assess_dealer_risk_btn")
             ) {
                 Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -154,7 +157,7 @@ fun DealerRiskSection(
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -178,7 +181,10 @@ fun DealerRiskSection(
                                 StatusPill(text = riskText, containerColor = badgeBg, contentColor = badgeColor)
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 if (row.facts.blocked) {
                                     StatusPill(
                                         text = str(StrKey.blocked),
